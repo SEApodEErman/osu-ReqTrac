@@ -217,7 +217,7 @@ export default function RequestDrawer({
     }
   }, [request.id]);
 
-  useEffect(() => { void loadDifficulties(); }, [loadDifficulties, request.metadata_sync_status]);
+  useEffect(() => { void loadDifficulties(); }, [loadDifficulties, request.metadata_sync_status, request.map_details_updated]);
   useEffect(() => { if (tab === 'history') void loadHistory(); }, [loadHistory, tab, request.last_updated]);
 
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }));

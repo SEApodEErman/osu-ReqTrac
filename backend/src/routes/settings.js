@@ -6,6 +6,7 @@ const { parseOsuUserLink } = require('../utils/requestUtils');
 const { acquireBackupLock } = require('../utils/backupLock');
 const { waitForBackgroundTasks } = require('../utils/backgroundTasks');
 const { pauseMetadataSyncWorker, initializeMetadataSyncWorker } = require('../services/beatmapMetadataSync');
+const { resetMetadataChanges } = require('../services/metadataChanges');
 const { getCoverStorageUsage, readCoverFiles, writeCoverFiles } = require('../utils/backup');
 
 const PREFERENCES_KEY = 'ui_preferences';
@@ -259,6 +260,7 @@ router.post('/delete-all-data', async (req, res, next) => {
 
     await db.exec('COMMIT');
     transactionStarted = false;
+    resetMetadataChanges();
     resetCommitted = true;
     clearAccessToken();
     await db.run('PRAGMA foreign_keys = ON');

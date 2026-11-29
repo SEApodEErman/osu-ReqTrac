@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -21,7 +21,7 @@ import TagInput from './TagInput';
 import CoverImage from './ui/CoverImage';
 import { DifficultyStrip, PrioritySelect, StarBadge, StatusSelect } from './ui/Badges';
 import { usePopover } from './ui/usePopover';
-import { requestMatchesSearch } from '../utils/requestSearch';
+import { compileRequestSearch } from '../utils/requestSearch';
 import { requestMatchesQuickFilters } from '../utils/attention';
 import { compareAppDates, describeDeadline, formatDate } from '../utils/dates';
 import { requestsToCsv, downloadTextFile } from '../utils/csv';
@@ -328,6 +328,8 @@ export default function RequestsTable({
   categories,
   tagSuggestions,
   viewState,
+  savedSession,
+  onSaveSession,
   onViewStateChange,
   columnsPreference,
   onColumnsPreferenceChange,
@@ -343,7 +345,7 @@ export default function RequestsTable({
 }) {
   const view = { ...DEFAULT_VIEW, ...viewState };
   const deferredSearch = useDeferredValue(view.search);
-  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [selectedIds, setSelectedIds] = useState(() => new Set(savedSession?.selectedIds));
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [refreshingIds, setRefreshingIds] = useState(() => new Set());
   const [dragColumn, setDragColumn] = useState(null);
@@ -368,8 +370,8 @@ export default function RequestsTable({
   const filteredRequests = useMemo(() => {
     const quick = { status: view.status, priority: view.priority, tag: view.tag, due: view.due, sync: view.sync };
     const now = new Date();
-    const matching = requests.filter(request => requestMatchesQuickFilters(request, quick, now)
-      && (!deferredSearch.trim() || requestMatchesSearch(request, deferredSearch)));
+    const matchesSearch = compileRequestSearch(deferredSearch);
+    const matching = requests.filter(request => requestMatchesQuickFilters(request, quick, now) && matchesSearch(request));
     return sortRequests(matching, view.sortBy, view.sortOrder);
   }, [deferredSearch, requests, view.due, view.priority, view.sortBy, view.sortOrder, view.status, view.sync, view.tag]);
 
@@ -392,11 +394,40 @@ export default function RequestsTable({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    setViewport(current => ({ ...current, scrollTop: 0 }));
+  const filterSignature = JSON.stringify([deferredSearch, view.status, view.priority, view.tag, view.due, view.sync, view.sortBy, view.sortOrder]);
+  const previousSignature = useRef(null);
+  const sessionRef = useRef(null);
+  sessionRef.current = { filteredRequests, selectedVisibleIds, rowHeight, filterSignature };
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!container || previousSignature.current === filterSignature) return;
+    let scrollTop = 0;
+    if (previousSignature.current === null && savedSession?.filterSignature === filterSignature) {
+      const index = filteredRequests.findIndex(row => row.id === savedSession.anchorId);
+      scrollTop = index < 0 ? savedSession.scrollTop : index * rowHeight + Math.min(savedSession.offset, rowHeight - 1);
+    }
+    previousSignature.current = filterSignature;
+    container.scrollTop = scrollTop;
+    setViewport({ scrollTop: container.scrollTop, height: container.clientHeight || 700 });
     setFocusedIndex(-1);
-  }, [deferredSearch, view.status, view.priority, view.tag, view.due, view.sync, view.sortBy, view.sortOrder]);
+  }, [filterSignature, filteredRequests, rowHeight, savedSession]);
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    return () => {
+      const state = sessionRef.current;
+      const scrollTop = container?.scrollTop || 0;
+      const index = Math.floor(scrollTop / state.rowHeight);
+      onSaveSession?.({
+        selectedIds: state.selectedVisibleIds,
+        filterSignature: state.filterSignature,
+        anchorId: state.filteredRequests[index]?.id,
+        offset: scrollTop - index * state.rowHeight,
+        scrollTop,
+      });
+    };
+  }, [onSaveSession]);
 
   useEffect(() => () => cancelAnimationFrame(scrollFrameRef.current), []);
 

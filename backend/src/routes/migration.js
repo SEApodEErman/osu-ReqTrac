@@ -11,6 +11,7 @@ const { BACKUP_VERSION, LOCAL_CREDENTIAL_SETTING_KEYS, settingsForRestore, snaps
 const { stageBackup } = require('../utils/backupUpload');
 const { acquireBackupLock } = require('../utils/backupLock');
 const { trackBackgroundTask, waitForBackgroundTasks } = require('../utils/backgroundTasks');
+const { resetMetadataChanges } = require('../services/metadataChanges');
 const { restoreCoversFromCache } = require('../services/coverRestore');
 
 const spreadsheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -330,6 +331,7 @@ async function restoreBackup(req, res, next) {
     await db.exec('COMMIT');
     transactionStarted = false;
     restoreCovers = null;
+    resetMetadataChanges();
     await db.run('PRAGMA foreign_keys = ON');
     await initializeMetadataSyncWorker();
 

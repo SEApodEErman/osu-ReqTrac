@@ -58,10 +58,22 @@ async function fetchAndCacheUser(db, userIdOrUsername) {
   return null;
 }
 
+async function getProfiles(db, select, column, ids) {
+  if (!ids) return db.all(select);
+  const found = [];
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const chunk = ids.slice(offset, offset + 400);
+    found.push(...await db.all(select + ' WHERE ' + column + ' IN (' + chunk.map(() => '?').join(', ') + ')', chunk));
+  }
+  return found;
+}
+
 // GET /api/requests - list all requests with filters and sorting
 router.get('/', async (req, res, next) => {
   try {
     const db = await getDatabase();
+
+    const summary = req.query.view === 'summary';
 
     // ?ids=1,2,3 returns just those rows so the UI can refresh what changed
     // without downloading the whole library again.
@@ -75,7 +87,7 @@ router.get('/', async (req, res, next) => {
     const requests = await db.all(`
       SELECT r.*, 
              b.artist AS cache_artist, b.title AS cache_title, b.creator AS cache_creator, b.creator_id AS cache_creator_id,
-             b.cover_url, b.local_cover_path, b.ranked_status, b.difficulties_json, b.metadata_complete,
+             b.cover_url, b.local_cover_path, b.ranked_status, b.difficulties_json, b.metadata_complete, b.last_updated AS map_details_updated,
              ms.status AS metadata_sync_status, ms.last_error AS metadata_sync_error
       FROM requests r
       LEFT JOIN beatmap_cache b ON r.beatmapset_id = b.beatmapset_id
@@ -130,10 +142,38 @@ router.get('/', async (req, res, next) => {
       guestRowsByRequest.get(row.request_id).push(row);
     }
 
-    // Fetch all user caches
-    const usersList = await db.all('SELECT * FROM users_cache');
+    const difficultiesBySet = new Map();
+    const profileIds = new Set();
+    const addProfile = id => {
+      const numericId = Number(id);
+      if (Number.isSafeInteger(numericId) && numericId > 0) profileIds.add(numericId);
+    };
+    for (const row of requests) {
+      if (onlyIds) {
+        addProfile(row.requester_id);
+        addProfile(row.cache_creator_id);
+      }
+      if (!row.is_osu_link || !row.difficulties_json || difficultiesBySet.has(row.beatmapset_id)) continue;
+      try {
+        const parsed = JSON.parse(row.difficulties_json);
+        const difficulties = Array.isArray(parsed) ? parsed : [];
+        difficultiesBySet.set(row.beatmapset_id, difficulties);
+        if (onlyIds) {
+          for (const difficulty of difficulties) {
+            if (!difficulty) continue;
+            addProfile(difficulty.creator_id);
+            if (Array.isArray(difficulty.creator_ids)) difficulty.creator_ids.forEach(addProfile);
+          }
+        }
+      } catch (error) {
+        console.error('Error parsing cached difficulties for mapset ' + row.beatmapset_id, error);
+        difficultiesBySet.set(row.beatmapset_id, []);
+      }
+    }
+    const idsToLoad = onlyIds ? [...profileIds] : null;
+    const usersList = await getProfiles(db, 'SELECT * FROM users_cache', 'id', idsToLoad);
     const userMap = new Map(usersList.map(u => [u.id, u]));
-    const usernameHistory = await db.all('SELECT user_id, username FROM user_username_history');
+    const usernameHistory = await getProfiles(db, 'SELECT user_id, username FROM user_username_history', 'user_id', idsToLoad);
     const aliasesByUser = new Map();
     for (const row of usernameHistory) {
       if (!aliasesByUser.has(row.user_id)) aliasesByUser.set(row.user_id, []);
@@ -147,6 +187,13 @@ router.get('/', async (req, res, next) => {
       ? parseInt(connectedSettingMap.get('connected_user_id'), 10)
       : null;
     const connectedUsername = connectedSettingMap.get('connected_username') || null;
+
+    const searchDifficultiesBySet = new Map();
+    for (const [setId, difficulties] of difficultiesBySet) {
+      const canonical = difficulties.filter(Boolean).map(difficulty => canonicalDifficultyNames(difficulty, userMap));
+      difficultiesBySet.set(setId, canonical);
+      searchDifficultiesBySet.set(setId, canonical.map(toSearchDifficulty));
+    }
 
     // Map categories, tags, and compute highest stars
     const formattedRequests = requests.map(reqRow => {
@@ -167,14 +214,14 @@ router.get('/', async (req, res, next) => {
 
       if (reqRow.is_osu_link && reqRow.difficulties_json) {
         try {
-          difficulties = JSON.parse(reqRow.difficulties_json).map(difficulty => canonicalDifficultyNames(difficulty, userMap));
+          difficulties = difficultiesBySet.get(reqRow.beatmapset_id) || [];
           numDifficulties = difficulties.length;
           highestStars = difficulties.reduce((max, d) => d.stars > max ? d.stars : max, 0);
 
           // A difficulty is a guest difficulty when any assigned creator is not
           // the beatmapset creator.
           const beatmapsetCreatorId = reqRow.cache_creator_id;
-          if (beatmapsetCreatorId) {
+          if (!summary && beatmapsetCreatorId) {
             guestDifficulties = difficulties.filter(d => isGuestDifficulty(d, beatmapsetCreatorId));
             guestDifficultyCount = guestDifficulties.length;
             highestGuestStars = guestDifficulties.reduce((max, d) => d.stars > max ? d.stars : max, 0);
@@ -275,10 +322,9 @@ router.get('/', async (req, res, next) => {
         creator_id: reqRow.is_osu_link ? reqRow.cache_creator_id : null,
         creator_aliases: reqRow.is_osu_link ? (aliasesByUser.get(reqRow.cache_creator_id) || []) : [],
         difficulty_name: reqRow.is_osu_link ? '' : reqRow.non_osu_difficulty,
-        cover_url: reqRow.cover_url,
         local_cover_path: reqRow.local_cover_path || '/uploads/covers/default.jpg',
         ranked_status: reqRow.is_osu_link ? reqRow.ranked_status : 'Manual',
-        metadata_complete: !reqRow.is_osu_link || !!reqRow.metadata_complete,
+        map_details_updated: reqRow.map_details_updated,
         metadata_sync_status: reqRow.is_osu_link
           ? (reqRow.metadata_sync_status || (reqRow.metadata_complete ? 'Completed' : 'Pending'))
           : 'Completed',
@@ -303,18 +349,23 @@ router.get('/', async (req, res, next) => {
         categories,
         tags,
         highest_stars: highestStars,
-        search_difficulties: difficulties.map(toSearchDifficulty),
-        num_difficulties: numDifficulties,
-        // Guest difficulty info
-        highest_guest_stars: highestGuestStars,
-        guest_difficulty_count: guestDifficultyCount,
+        search_difficulties: searchDifficultiesBySet.get(reqRow.beatmapset_id) || [],
         guest_difficulty_target_sr: reqRow.guest_difficulty_target_sr,
         guest_difficulty_name: reqRow.guest_difficulty_name,
         guest_difficulties: assignedGuestDifficulties,
-        my_guest_difficulties: userDifficulties,
+        my_guest_difficulties: summary ? userDifficulties.map(({ id, assignment_id, name, mode, stars, pending }) => (
+          { id, assignment_id, name, mode, stars, pending }
+        )) : userDifficulties,
         my_guest_highest_stars: myGuestHighestStars,
         gamemodes: [...new Set(userDifficulties.map(difficulty => normalizeGamemode(difficulty.mode)))],
-        user_difficulty: userDifficulties[0] || null
+        ...(!summary && {
+          cover_url: reqRow.cover_url,
+          metadata_complete: !reqRow.is_osu_link || !!reqRow.metadata_complete,
+          num_difficulties: numDifficulties,
+          highest_guest_stars: highestGuestStars,
+          guest_difficulty_count: guestDifficultyCount,
+          user_difficulty: userDifficulties[0] || null,
+        })
       };
     });
 

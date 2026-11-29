@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDatabase } = require('../db');
+const { metadataChangesSince, noteMetadataChange } = require('../services/metadataChanges');
 const { fetchBeatmapset, fetchUser, fetchUsers, downloadCover, addApiJobWork, updateApiJob } = require('../osuApi');
 const {
   canonicalDifficultyNames,
@@ -143,6 +144,7 @@ async function refreshAndCacheBeatmapset(db, beatmapsetId, apiJobId = null, { ma
     WHERE beatmapset_id = ?
   `, beatmapsetId);
 
+  noteMetadataChange(beatmapsetId);
   return { ...cacheEntry, difficulties };
 }
 
@@ -211,7 +213,9 @@ router.get('/sync/status', async (req, res, next) => {
   try {
     const db = await getDatabase();
     const { getMetadataSyncStatus } = require('../services/beatmapMetadataSync');
-    res.json(await getMetadataSyncStatus(db));
+    const counts = await getMetadataSyncStatus(db);
+    const changes = typeof req.query.since === 'string' ? await metadataChangesSince(db, req.query.since) : undefined;
+    res.json({ ...counts, changes });
   } catch (error) {
     next(error);
   }
@@ -281,6 +285,8 @@ router.get('/:id', async (req, res, next) => {
         return res.json(cached);
       }
     }
+
+    if (req.query.cacheOnly === '1') return res.status(404).json({ error: 'Beatmap metadata is not cached.' });
 
     // Cache miss or expired: fetch and cache
     console.log(`Cache miss or expired for beatmapset ${beatmapsetId}. Fetching from osu! API...`);

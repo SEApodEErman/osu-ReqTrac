@@ -36,7 +36,7 @@ export function parseRequestSearch(query) {
     const [, rawKey, operator, rawValue] = match;
     const key = rawKey.toLowerCase();
     const value = rawValue.replace(/^"|"$/g, '').replace(/\\"/g, '');
-    if (![...TEXT_FILTERS, ...NUMBER_FILTERS, ...DATE_FILTERS].includes(key) || !value) {
+    if ((!TEXT_FILTERS.has(key) && !NUMBER_FILTERS.has(key) && !DATE_FILTERS.has(key)) || !value) {
       keywords.push(token.replace(/^"|"$/g, ''));
       continue;
     }
@@ -91,13 +91,20 @@ function matchesFilter(request, filter) {
   return difficultyValues(request, key).some(actual => matchesComparison(actual, operator, Number(value)));
 }
 
-export function requestMatchesSearch(request, query) {
+export function compileRequestSearch(query) {
   const { filters, keywords } = parseRequestSearch(query);
-  if (!filters.every(filter => matchesFilter(request, filter))) return false;
-  const haystack = [
-    request.title, request.artist, request.creator, request.requester_username, request.notes, request.beatmapset_id,
-    ...(request.creator_aliases || []), ...(request.requester_aliases || []), ...(request.tags || []),
-    ...(request.categories || []).map(category => category.category_name), ...(request.search_difficulties || []).map(difficulty => difficulty.name),
-  ].filter(Boolean).join(' ').toLowerCase();
-  return keywords.every(keyword => haystack.includes(keyword));
+  return request => {
+    if (!filters.every(filter => matchesFilter(request, filter))) return false;
+    if (!keywords.length) return true;
+    const haystack = [
+      request.title, request.artist, request.creator, request.requester_username, request.notes, request.beatmapset_id,
+      ...(request.creator_aliases || []), ...(request.requester_aliases || []), ...(request.tags || []),
+      ...(request.categories || []).map(category => category.category_name), ...(request.search_difficulties || []).map(difficulty => difficulty.name),
+    ].filter(Boolean).join(' ').toLowerCase();
+    return keywords.every(keyword => haystack.includes(keyword));
+  };
+}
+
+export function requestMatchesSearch(request, query) {
+  return compileRequestSearch(query)(request);
 }

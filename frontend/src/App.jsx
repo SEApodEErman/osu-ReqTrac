@@ -23,7 +23,7 @@ import { beatmapIdFromLink, beatmapsetIdFromLink, extractOsuBeatmapLink } from '
 import { resolveTheme, SYSTEM_THEME_QUERY } from './utils/theme';
 
 const METADATA_POLL_MS = 3000;
-const METADATA_LIST_REFRESH_MS = 10000;
+const METADATA_IDLE_POLL_MS = 15000;
 
 function isTypingTarget(element) {
   return Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"]'));
@@ -52,7 +52,7 @@ export default function App() {
   const offeredClipboardLinksRef = useRef(new Set());
   const setupShownRef = useRef(false);
 
-  const { requests: allRequests, settings, categories, tags, refreshRequests, refreshStats } = data;
+  const { requests: allRequests, settings, categories, tags, refreshRequests, refreshRequestsById, refreshStats } = data;
   const isConfigured = Boolean(settings?.isConfigured);
   const connectedAccount = settings?.connectedAccount || null;
 
@@ -92,6 +92,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferencesLoaded]);
 
+  const tableSessionsRef = useRef(new Map());
   const viewStatesRef = useRef(viewStates);
   viewStatesRef.current = viewStates;
 
@@ -115,51 +116,38 @@ export default function App() {
   }, [preferences.setupDismissed, preferencesLoaded, settings]);
 
   // ---- Metadata sync progress ---------------------------------------------
-  const hasPendingMetadata = useMemo(
-    () => allRequests.some(request => request.metadata_sync_status === 'Pending' || request.metadata_sync_status === 'Processing'),
-    [allRequests],
-  );
-
   useEffect(() => {
-    if (!hasPendingMetadata) {
-      setMetadataSyncStatus(current => (current && !current.Pending && !current.Processing ? current : null));
-      return undefined;
-    }
-    let cancelled = false;
+    const controller = new AbortController();
     let timer = null;
-    let lastSettled = null;
-    let lastListRefresh = Date.now();
+    let cursor = '';
     const poll = async () => {
-      let keepPolling = true;
+      let busy = false;
       try {
-        const status = await api.get('/api/beatmaps/sync/status');
-        if (cancelled) return;
+        const data = await api.get('/api/beatmaps/sync/status?since=' + encodeURIComponent(cursor), { signal: controller.signal });
+        if (controller.signal.aborted || !data) return;
+        const { changes, ...status } = data;
+        busy = (status.Pending || 0) + (status.Processing || 0) > 0;
         setMetadataSyncStatus(current => (JSON.stringify(current) === JSON.stringify(status) ? current : status));
-        const active = (status.Pending || 0) + (status.Processing || 0);
-        const settled = (status.Completed || 0) + (status.Failed || 0);
-        if (active === 0) {
-          keepPolling = false;
-          await Promise.all([refreshRequests(), refreshStats()]);
-          return;
+        if (changes?.reset) {
+          if (!await refreshRequests()) return;
+          void refreshStats();
+        } else if (changes?.ids?.length) {
+          if (!await refreshRequestsById(changes.ids)) return;
+          void refreshStats();
         }
-        // Show synced maps as they arrive without refetching the list every poll.
-        if (lastSettled !== null && settled !== lastSettled && Date.now() - lastListRefresh >= METADATA_LIST_REFRESH_MS) {
-          lastListRefresh = Date.now();
-          await refreshRequests();
-        }
-        lastSettled = settled;
+        cursor = changes?.cursor || cursor;
       } catch (error) {
-        console.error('Failed to poll metadata sync:', error);
+        if (!controller.signal.aborted) console.error('Failed to poll metadata sync:', error);
       } finally {
-        if (!cancelled && keepPolling) timer = window.setTimeout(poll, METADATA_POLL_MS);
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, busy ? METADATA_POLL_MS : METADATA_IDLE_POLL_MS);
       }
     };
     void poll();
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [hasPendingMetadata, refreshRequests, refreshStats]);
+  }, [refreshRequests, refreshRequestsById, refreshStats]);
 
   // ---- Navigation helpers --------------------------------------------------
   const navigate = useCallback((view, section = null) => {
@@ -199,6 +187,7 @@ export default function App() {
   }, [allRequests, data.requestsLoaded, drawerRequest, openRequestId]);
 
   const onDataReplaced = useCallback(async () => {
+    tableSessionsRef.current.clear();
     setOpenRequestId(null);
     data.setStatsCategoryId('all');
     await Promise.all([data.refreshAll(), reloadPreferences()]);
@@ -353,6 +342,7 @@ export default function App() {
     });
   }, [setPreference, viewKey]);
 
+  const saveTableSession = useCallback(session => tableSessionsRef.current.set(viewKey, session), [viewKey]);
   const handleViewStateChange = useCallback(patch => updateViewState(viewKey, patch), [updateViewState, viewKey]);
 
   const renderView = () => {
@@ -406,6 +396,8 @@ export default function App() {
         categories={categories}
         tagSuggestions={tags}
         viewState={viewStates[viewKey]}
+        savedSession={tableSessionsRef.current.get(viewKey)}
+        onSaveSession={saveTableSession}
         onViewStateChange={handleViewStateChange}
         columnsPreference={preferences.columns?.[viewKey]}
         onColumnsPreferenceChange={setColumnsPreference}

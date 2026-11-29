@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 
+const ROW_REFRESH_BATCH_SIZE = 400;
+const REQUESTS_URL = '/api/requests?view=summary';
+
 // Owns the data every screen reads. Refreshes are coalesced: while one
 // request-list fetch is running, further refresh calls share it and trigger a
 // single follow-up fetch instead of stacking up.
@@ -17,10 +20,17 @@ export function useAppData({ onSettingsLoaded } = {}) {
 
   const requestsInflightRef = useRef(null);
   const requestsAgainRef = useRef(false);
+  const listReadsRef = useRef(Promise.resolve());
   const statsCategoryRef = useRef('all');
   const statsRequestRef = useRef(0);
   const onSettingsLoadedRef = useRef(onSettingsLoaded);
   onSettingsLoadedRef.current = onSettingsLoaded;
+
+  const queueListRead = useCallback((read) => {
+    const result = listReadsRef.current.then(read);
+    listReadsRef.current = result.catch(() => {});
+    return result;
+  }, []);
 
   const refreshRequests = useCallback(() => {
     if (requestsInflightRef.current) {
@@ -28,57 +38,63 @@ export function useAppData({ onSettingsLoaded } = {}) {
       return requestsInflightRef.current;
     }
     const run = async () => {
+      let loaded = false;
       do {
         requestsAgainRef.current = false;
         try {
-          const data = await api.get('/api/requests');
+          const data = await api.get(REQUESTS_URL);
           setRequests(Array.isArray(data) ? data : []);
           setRequestsLoaded(true);
           setRequestsError(null);
+          loaded = true;
         } catch (error) {
           console.error('Failed to load requests:', error);
           setRequestsError(error);
+          loaded = false;
         }
       } while (requestsAgainRef.current);
+      return loaded;
     };
-    requestsInflightRef.current = run().finally(() => {
+    requestsInflightRef.current = queueListRead(run).finally(() => {
       requestsInflightRef.current = null;
     });
     return requestsInflightRef.current;
-  }, []);
+  }, [queueListRead]);
 
   // Re-read only the given rows (merging them into the list) instead of the
   // whole library. Rows the server no longer returns were deleted.
   const refreshRequestsById = useCallback(async (ids) => {
-    const wanted = [...new Set((ids || []).map(Number).filter(Number.isSafeInteger))];
-    if (wanted.length === 0) return;
-    if (wanted.length > 400 || requestsInflightRef.current) {
-      await refreshRequests();
-      return;
-    }
+    const wanted = [...new Set((ids || []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+    if (wanted.length === 0) return true;
     try {
-      const rows = await api.get(`/api/requests?ids=${wanted.join(',')}`);
-      const byId = new Map((rows || []).map(row => [row.id, row]));
-      const wantedSet = new Set(wanted);
-      setRequests((current) => {
-        const present = new Set();
-        const merged = [];
-        for (const request of current) {
-          if (!wantedSet.has(request.id)) {
-            merged.push(request);
-          } else if (byId.has(request.id)) {
-            present.add(request.id);
-            merged.push(byId.get(request.id));
-          }
+      await queueListRead(async () => {
+        const byId = new Map();
+        for (let offset = 0; offset < wanted.length; offset += ROW_REFRESH_BATCH_SIZE) {
+          const batch = wanted.slice(offset, offset + ROW_REFRESH_BATCH_SIZE);
+          for (const row of await api.get(`${REQUESTS_URL}&ids=${batch.join(',')}`)) byId.set(row.id, row);
         }
-        const added = [...byId.values()].filter(row => !present.has(row.id));
-        return added.length ? [...added, ...merged] : merged;
+        const wantedSet = new Set(wanted);
+        setRequests((current) => {
+          const present = new Set();
+          const merged = [];
+          for (const request of current) {
+            if (!wantedSet.has(request.id)) {
+              merged.push(request);
+            } else if (byId.has(request.id)) {
+              present.add(request.id);
+              merged.push(byId.get(request.id));
+            }
+          }
+          const added = [...byId.values()].filter(row => !present.has(row.id));
+          return added.length ? [...added, ...merged] : merged;
+        });
       });
+      return true;
     } catch (error) {
       console.error('Failed to refresh requests:', error);
-      await refreshRequests();
+      return refreshRequests();
     }
-  }, [refreshRequests]);
+  }, [queueListRead, refreshRequests]);
 
   const removeRequestsLocally = useCallback((ids) => {
     const idSet = new Set(ids);

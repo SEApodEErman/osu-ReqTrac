@@ -1,6 +1,7 @@
 const { getDatabase } = require('../db');
 const { refreshAndCacheBeatmapset } = require('../routes/beatmaps');
 const { runWithApiPriority } = require('../osuApi');
+const { noteMetadataChange } = require('./metadataChanges');
 
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [30000, 120000];
@@ -146,6 +147,7 @@ async function processMetadataSyncEntry(db, row, refresh = refreshAndCacheBeatma
     WHERE beatmapset_id = ? AND status = 'Pending'
   `, row.beatmapset_id);
   if (!claimed.changes) return false;
+  noteMetadataChange(row.beatmapset_id);
 
   try {
     await refresh(db, row.beatmapset_id);
@@ -172,6 +174,7 @@ async function processMetadataSyncEntry(db, row, refresh = refreshAndCacheBeatma
       `, attemptCount, error.message, nextAttemptAt, row.beatmapset_id);
     }
   }
+  noteMetadataChange(row.beatmapset_id);
   return true;
 }
 
