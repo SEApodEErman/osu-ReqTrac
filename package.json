@@ -50,6 +50,7 @@
       "backend/src/**/*",
       "backend/google-oauth.json",
       "backend/package.json",
+      "build/icon.png",
       "frontend/dist/**/*",
       "node_modules/**/*",
       "!**/*.map"
