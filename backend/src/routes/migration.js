@@ -78,6 +78,7 @@ router.get('/export', async (req, res, next) => {
     await db.exec('BEGIN');
     transactionStarted = true;
     const requests = await db.all('SELECT * FROM requests');
+    for (const request of requests) delete request.local_identity;
     const categories = await db.all('SELECT * FROM categories');
     const request_categories = await db.all('SELECT * FROM request_categories');
     const request_guest_difficulties = await db.all('SELECT * FROM request_guest_difficulties');

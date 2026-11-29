@@ -4,6 +4,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
   platform: process.platform,
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  projectFolder: {
+    status: id => ipcRenderer.invoke('project-folder:status', id),
+    pick: id => ipcRenderer.invoke('project-folder:pick', id),
+    clear: id => ipcRenderer.invoke('project-folder:clear', id),
+    open: id => ipcRenderer.invoke('project-folder:open', id),
+  },
   windowControls: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

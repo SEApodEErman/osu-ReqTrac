@@ -8,6 +8,12 @@ declare global {
       isElectron: true;
       platform: string;
       openExternal(url: string): Promise<void>;
+      projectFolder: {
+        status(id: number): Promise<boolean>;
+        pick(id: number): Promise<boolean>;
+        clear(id: number): Promise<void>;
+        open(id: number): Promise<void>;
+      };
       readClipboardText(): Promise<string>;
       installUpdate(): Promise<void>;
       onUpdateDownloaded(callback: (update: { version: string }) => void): () => void;

@@ -1319,6 +1319,19 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 // GET /api/requests/:id/history - get history log for modal
+router.get('/:id/project-identity', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const db = await getDatabase();
+    const row = Number.isSafeInteger(id) && id > 0
+      ? await db.get('SELECT local_identity FROM requests WHERE id = ?', id) : null;
+    if (!row) return res.status(404).json({ error: 'Request not found' });
+    res.json({ identity: row.local_identity });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/:id/checklist', async (req, res, next) => {
   try {
     const id = Number(req.params.id);

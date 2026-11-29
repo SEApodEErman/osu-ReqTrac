@@ -18,6 +18,7 @@ import {
 import Dialog from './ui/Dialog';
 import ManualGuestDifficultyEditor from './ManualGuestDifficultyEditor';
 import RequestChecklist from './RequestChecklist';
+import ProjectFolderControls from './ProjectFolderControls';
 import TagInput from './TagInput';
 import Avatar from './ui/Avatar';
 import { coverBackground } from './ui/CoverImage';
@@ -542,6 +543,8 @@ export default function RequestDrawer({
                 <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setForm(current => ({ ...current, on_hold: true, hold_until: '' }))}>Wait for requester</button>
               )}
             </div>}
+
+            {window.electronAPI?.projectFolder && <ProjectFolderControls requestId={request.id} folder={window.electronAPI.projectFolder} onNotify={onNotify} />}
 
             {form.checklist ? (
               <RequestChecklist

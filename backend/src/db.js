@@ -160,6 +160,7 @@ async function getDatabase() {
   await addColumnIfMissing(dbInstance, 'requests', 'input_link', 'TEXT');
   await addColumnIfMissing(dbInstance, 'requests', 'on_hold', 'INTEGER NOT NULL DEFAULT 0 CHECK(on_hold IN (0, 1))');
   await addColumnIfMissing(dbInstance, 'requests', 'hold_until', 'TEXT');
+  await addColumnIfMissing(dbInstance, 'requests', 'local_identity', 'TEXT');
   await migrateRequestSchema(dbInstance);
   await runApplicationMigrations(dbInstance);
   const foreignKeyErrors = await dbInstance.all('PRAGMA foreign_key_check');
@@ -177,6 +178,13 @@ async function getDatabase() {
 
 async function ensureIndexes(db) {
   await db.exec(`
+    UPDATE requests SET local_identity = lower(hex(randomblob(16))) WHERE local_identity IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_requests_local_identity ON requests(local_identity);
+    CREATE TRIGGER IF NOT EXISTS assign_request_local_identity
+      AFTER INSERT ON requests WHEN NEW.local_identity IS NULL
+      BEGIN
+        UPDATE requests SET local_identity = lower(hex(randomblob(16))) WHERE id = NEW.id;
+      END;
     CREATE INDEX IF NOT EXISTS idx_requests_beatmapset_id
       ON requests(beatmapset_id);
     CREATE INDEX IF NOT EXISTS idx_requests_added_date
@@ -480,6 +488,7 @@ async function migrateRequestSchema(db) {
     'deadline',
     'on_hold',
     'hold_until',
+    'local_identity',
     'notes',
     'input_link',
     'discord_link',
@@ -518,6 +527,7 @@ async function migrateRequestSchema(db) {
         deadline DATE,
         on_hold INTEGER NOT NULL DEFAULT 0 CHECK(on_hold IN (0, 1)),
         hold_until TEXT,
+        local_identity TEXT,
         notes TEXT,
         input_link TEXT,
         discord_link TEXT,

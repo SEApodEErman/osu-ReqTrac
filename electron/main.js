@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -36,6 +36,7 @@ if (!isDev) {
 // Import (do not auto-start) the backend; we start it and read the port.
 const { startServer } = require('../backend/src/index');
 const { initAutoUpdater, installUpdate } = require('./updater');
+const { createProjectFolders } = require('./projectFolders');
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -46,10 +47,47 @@ if (!gotSingleInstanceLock) {
 let mainWindow;
 let backendPort;
 let flashFrameTimer;
+let rendererOrigin;
 
 const APP_BACKGROUND = '#121016';
 const DEFAULT_BOUNDS = { width: 1400, height: 900 };
 const windowStatePath = () => path.join(app.getPath('userData'), 'window-state.json');
+
+async function getLocalApi(apiPath) {
+  const port = isDev ? 3001 : backendPort;
+  if (!port) throw new Error('The ReqTrac backend is starting.');
+  const response = await fetch(`http://127.0.0.1:${port}${apiPath}`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'The local ReqTrac request failed.');
+  return data;
+}
+
+function registerDesktopHandler(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const frame = event.senderFrame;
+    if (!rendererOrigin || event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame
+      || !frame?.url || new URL(frame.url).origin !== rendererOrigin) {
+      throw new Error('This action is only available in the ReqTrac window.');
+    }
+    return handler(...args);
+  });
+}
+
+const projectFolders = createProjectFolders({
+  filename: path.join(app.getPath('userData'), 'project-folders.json'),
+  getIdentity: async id => (await getLocalApi(`/api/requests/${id}/project-identity`)).identity,
+  chooseFolder: async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+    return result.canceled ? null : result.filePaths[0];
+  },
+  openPath: folder => shell.openPath(folder),
+});
+for (const action of ['status', 'pick', 'clear', 'open']) {
+  registerDesktopHandler(`project-folder:${action}`, projectFolders[action]);
+}
 
 function readWindowState() {
   try {
@@ -245,14 +283,16 @@ async function createWindow() {
 async function loadApplication() {
   if (isDev) {
     // Dev: Vite dev server (which proxies /api to the standalone backend on 3001)
-    await mainWindow.loadURL('http://localhost:3000');
+    rendererOrigin = 'http://localhost:3000';
+    await mainWindow.loadURL(rendererOrigin);
     return;
   }
   try {
     // Prod: the backend serves the built frontend on its own port,
     // so relative /api and /uploads URLs resolve correctly.
     backendPort ??= await startServer();
-    await mainWindow.loadURL(`http://127.0.0.1:${backendPort}`);
+    rendererOrigin = `http://127.0.0.1:${backendPort}`;
+    await mainWindow.loadURL(rendererOrigin);
   } catch (err) {
     console.error('Failed to start backend:', err);
     await mainWindow.loadURL(statusPage(
