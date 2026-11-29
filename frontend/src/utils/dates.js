@@ -60,7 +60,7 @@ export function formatDateTime(value, fallback = '—') {
 export function daysUntil(value, now = new Date()) {
   const date = parseAppDate(value);
   if (!date) return null;
-  return Math.round((startOfDay(date) - startOfDay(now)) / DAY_MS);
+  return Math.round((startOfDay(date).getTime() - startOfDay(now).getTime()) / DAY_MS);
 }
 
 export function compareAppDates(a, b) {
@@ -92,7 +92,7 @@ export function describeDeadline(deadline, requestStatus, now = new Date()) {
 export function formatRelativeTime(value, now = new Date()) {
   const date = parseAppDate(value);
   if (!date) return '';
-  const seconds = Math.round((now - date) / 1000);
+  const seconds = Math.round((now.getTime() - date.getTime()) / 1000);
   if (seconds < 45) return 'just now';
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min ago`;

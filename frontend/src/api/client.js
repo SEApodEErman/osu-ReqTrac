@@ -11,11 +11,15 @@ export class ApiError extends Error {
   }
 }
 
+/** @param {string} path
+ * @param {{method?: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal, keepalive?: boolean, responseType?: 'json' | 'blob', osuActivity?: boolean}} options
+ */
 export async function apiRequest(path, {
   method = 'GET', body, timeoutMs = API_REQUEST_TIMEOUT_MS, signal, keepalive = false, responseType = 'json', osuActivity = false,
 } = {}) {
   signal?.throwIfAborted();
   const controller = new AbortController();
+  /** @type {RequestInit} */
   const init = { method, signal: controller.signal, keepalive };
   if (body instanceof FormData || body instanceof Blob || typeof body === 'string') {
     init.body = body;

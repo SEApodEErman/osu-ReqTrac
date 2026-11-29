@@ -1,12 +1,14 @@
 import React, { useId, useMemo, useState } from 'react';
 import { Tag, X } from 'lucide-react';
 
-export default function TagInput({ value = [], onChange, suggestions = [], placeholder = 'Add a tag…', compact = false, autoFocus = false, id }) {
+const EMPTY_TAGS = [];
+
+export default function TagInput({ value = EMPTY_TAGS, onChange, suggestions = EMPTY_TAGS, placeholder = 'Add a tag…', compact = false, autoFocus = false, id }) {
   const [input, setInput] = useState('');
   // -1 until the user arrows into the suggestion list.
   const [highlighted, setHighlighted] = useState(-1);
   const listId = useId();
-  const tags = Array.isArray(value) ? value : [];
+  const tags = Array.isArray(value) ? value : EMPTY_TAGS;
 
   const available = useMemo(() => {
     const query = input.trim().toLowerCase();

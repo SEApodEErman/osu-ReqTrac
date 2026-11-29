@@ -1,0 +1,24 @@
+export {};
+
+declare global {
+  const __APP_VERSION__: string;
+
+  interface Window {
+    electronAPI?: {
+      isElectron: true;
+      platform: string;
+      openExternal(url: string): Promise<void>;
+      readClipboardText(): Promise<string>;
+      installUpdate(): Promise<void>;
+      onUpdateDownloaded(callback: (update: { version: string }) => void): () => void;
+      windowControls: {
+        minimize(): Promise<void>;
+        toggleMaximize(): Promise<boolean>;
+        isMaximized(): Promise<boolean>;
+        onMaximizedChange(callback: (maximized: boolean) => void): () => void;
+        close(): Promise<void>;
+        flashFrame(): Promise<boolean>;
+      };
+    };
+  }
+}

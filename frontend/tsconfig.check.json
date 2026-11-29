@@ -1,0 +1,18 @@
+{
+  "extends": "./jsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "src/api/client.js",
+    "src/utils/dates.js",
+    "src/utils/guestDifficulties.js",
+    "src/utils/osuLinks.js",
+    "src/utils/theme.js",
+    "src/types/*.d.ts"
+  ]
+}
