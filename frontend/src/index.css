@@ -2920,11 +2920,13 @@ button.person-card:hover {
 }
 
 .settings-row-title {
+  display: block;
   font-size: var(--text-md);
   font-weight: 650;
 }
 
 .settings-row-description {
+  display: block;
   margin-top: 3px;
   color: var(--text-muted);
   font-size: var(--text-sm);
