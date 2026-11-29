@@ -64,7 +64,7 @@ export default function FilterPresets({ presets, totalPresets, view, onApply, on
             {!editingId && !!view.search.trim() && (
               <label className="checkbox"><input type="checkbox" checked={includeSearch} onChange={event => setIncludeSearch(event.target.checked)} />Include search text</label>
             )}
-            {error && <span role="alert">{error}</span>}
+            {error && <span role="alert" className="field-error">{error}</span>}
             {atLimit && !editingId && <span className="field-hint">You’ve reached the limit of 40 saved views.</span>}
             <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={!name.trim() || (!editingId && atLimit)}>{editingId ? 'Rename' : 'Save view'}</button>
           </form>

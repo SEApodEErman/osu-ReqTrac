@@ -400,27 +400,35 @@ export default function RequestsTable({
   }, []);
 
   const filterSignature = JSON.stringify([deferredSearch, view.status, view.priority, view.tag, view.due, view.sync, view.sortBy, view.sortOrder]);
-  const previousSignature = useRef(null);
+  const previousSignature = useRef(filterSignature);
+  const pendingSession = useRef(savedSession?.filterSignature === filterSignature ? savedSession : null);
   const sessionRef = useRef(null);
   sessionRef.current = { filteredRequests, selectedVisibleIds, rowHeight, filterSignature };
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container || previousSignature.current === filterSignature) return;
+    if (!container) return;
+    const filtersChanged = previousSignature.current !== filterSignature;
+    if (!filtersChanged && (!pendingSession.current || !filteredRequests.length)) return;
+
     let scrollTop = 0;
-    if (previousSignature.current === null && savedSession?.filterSignature === filterSignature) {
-      const index = filteredRequests.findIndex(row => row.id === savedSession.anchorId);
-      scrollTop = index < 0 ? savedSession.scrollTop : index * rowHeight + Math.min(savedSession.offset, rowHeight - 1);
+    const saved = pendingSession.current;
+    if (!filtersChanged && saved) {
+      const index = filteredRequests.findIndex(row => row.id === saved.anchorId);
+      scrollTop = index < 0 ? saved.scrollTop : index * rowHeight + Math.min(saved.offset, rowHeight - 1);
     }
+    pendingSession.current = null;
     previousSignature.current = filterSignature;
     container.scrollTop = scrollTop;
     setViewport({ scrollTop: container.scrollTop, height: container.clientHeight || 700 });
     setFocusedIndex(-1);
-  }, [filterSignature, filteredRequests, rowHeight, savedSession]);
+  }, [filterSignature, filteredRequests, rowHeight]);
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
     return () => {
+      // Keep the saved session if the table unmounted before any rows were available.
+      if (pendingSession.current) return;
       const state = sessionRef.current;
       const scrollTop = container?.scrollTop || 0;
       const index = Math.floor(scrollTop / state.rowHeight);
@@ -446,8 +454,9 @@ export default function RequestsTable({
   }, []);
 
   const windowed = useMemo(() => {
-    const visibleCount = Math.ceil(viewport.height / rowHeight);
-    const start = Math.max(0, Math.floor(Math.max(0, viewport.scrollTop - HEADER_HEIGHT) / rowHeight) - OVERSCAN);
+    const visibleCount = Math.ceil(Math.max(0, viewport.height - HEADER_HEIGHT) / rowHeight);
+    // The body starts below the header and is clipped by the same sticky header.
+    const start = Math.max(0, Math.floor(viewport.scrollTop / rowHeight) - OVERSCAN);
     const end = Math.min(filteredRequests.length, start + visibleCount + OVERSCAN * 2);
     return { start, rows: filteredRequests.slice(start, end), top: start * rowHeight, bottom: Math.max(0, (filteredRequests.length - end) * rowHeight) };
   }, [filteredRequests, rowHeight, viewport]);

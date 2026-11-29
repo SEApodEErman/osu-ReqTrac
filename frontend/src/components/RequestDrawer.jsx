@@ -258,6 +258,11 @@ export default function RequestDrawer({
   useEffect(() => { if (tab === 'history') void loadHistory(); }, [loadHistory, tab, request.last_updated]);
 
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }));
+  const setStatus = request_status => setForm(current => ({
+    ...current,
+    request_status,
+    ...(!ACTIVE_REQUEST_STATUSES.includes(request_status) && { on_hold: false, hold_until: '' }),
+  }));
   const hasGuestCategory = form.categories.some(category => category.checked && isGuestCategory(category));
   const uploadedSelections = form.guest_difficulties.filter(isUploadedGuestDifficulty);
 
@@ -497,7 +502,7 @@ export default function RequestDrawer({
             <div className="drawer-grid">
               <div className="field">
                 <label className="field-label" htmlFor="drawer-status">Status</label>
-                <select id="drawer-status" className="input" value={form.request_status} onChange={event => set('request_status', event.target.value)}>
+                <select id="drawer-status" className="input" value={form.request_status} onChange={event => setStatus(event.target.value)}>
                   {REQUEST_STATUSES.map(status => <option key={status} value={status}>{status} — {REQUEST_STATUS_HINTS[status]}</option>)}
                 </select>
               </div>

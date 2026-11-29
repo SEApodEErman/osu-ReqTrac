@@ -3,8 +3,11 @@ function localDateString(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+const ACTIVE_REQUEST_STATUSES = ['Accepted', 'Considering', 'Working'];
+const isActiveRequestStatus = status => ACTIVE_REQUEST_STATUSES.includes(status);
+
 // The follow-up day is the first day back in the action queue.
-const ACTIONABLE_REQUEST_SQL = `r.request_status IN ('Accepted', 'Considering', 'Working')
+const ACTIONABLE_REQUEST_SQL = `r.request_status IN (${ACTIVE_REQUEST_STATUSES.map(status => `'${status}'`).join(', ')})
   AND (r.on_hold = 0 OR (r.hold_until IS NOT NULL AND r.hold_until <= ?))`;
 
 function normalizeRequestHold(onHold, until) {
@@ -20,4 +23,4 @@ function normalizeRequestHold(onHold, until) {
   throw Object.assign(new Error('Follow-up date must be a real calendar date in YYYY-MM-DD format.'), { status: 400 });
 }
 
-module.exports = { ACTIONABLE_REQUEST_SQL, localDateString, normalizeRequestHold };
+module.exports = { ACTIONABLE_REQUEST_SQL, isActiveRequestStatus, localDateString, normalizeRequestHold };

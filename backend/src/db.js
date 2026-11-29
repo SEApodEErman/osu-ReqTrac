@@ -168,6 +168,7 @@ async function getDatabase() {
     throw new Error(`Database migration integrity check failed (${foreignKeyErrors.length} foreign-key errors).`);
   }
   await ensureIndexes(dbInstance);
+  await ensureRequestHoldRules(dbInstance);
 
   // Persist legacy difficulty refreshes in the normal metadata queue so startup
   // never launches a second long-running API loop alongside the worker.
@@ -206,6 +207,27 @@ async function ensureIndexes(db) {
       ON request_tags(tag_id, request_id);
     CREATE INDEX IF NOT EXISTS idx_metadata_sync_queue
       ON beatmap_metadata_sync(status, next_attempt_at, created_at, beatmapset_id);
+  `);
+}
+
+async function ensureRequestHoldRules(db) {
+  await db.exec(`
+    UPDATE requests SET on_hold = 0, hold_until = NULL
+    WHERE request_status IN ('Completed', 'Cancelled') AND (on_hold <> 0 OR hold_until IS NOT NULL);
+
+    CREATE TRIGGER IF NOT EXISTS clear_request_hold_after_insert
+      AFTER INSERT ON requests
+      WHEN NEW.request_status IN ('Completed', 'Cancelled') AND (NEW.on_hold <> 0 OR NEW.hold_until IS NOT NULL)
+      BEGIN
+        UPDATE requests SET on_hold = 0, hold_until = NULL WHERE id = NEW.id;
+      END;
+
+    CREATE TRIGGER IF NOT EXISTS clear_request_hold_after_update
+      AFTER UPDATE OF request_status, on_hold, hold_until ON requests
+      WHEN NEW.request_status IN ('Completed', 'Cancelled') AND (NEW.on_hold <> 0 OR NEW.hold_until IS NOT NULL)
+      BEGIN
+        UPDATE requests SET on_hold = 0, hold_until = NULL WHERE id = NEW.id;
+      END;
   `);
 }
 
@@ -557,5 +579,6 @@ module.exports = {
   dbPath,
   coversDir,
   BUILTIN_CATEGORIES,
+  ensureRequestHoldRules,
   runApplicationMigrations,
 };

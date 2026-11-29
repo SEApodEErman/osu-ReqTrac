@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDatabase } = require('../db');
-const { normalizeRequestHold } = require('../utils/requestHold');
+const { isActiveRequestStatus, normalizeRequestHold } = require('../utils/requestHold');
 const { normalizeChecklist, replaceChecklist } = require('../utils/requestChecklist');
 const { fetchBeatmap, fetchBeatmaps, fetchBeatmapset, fetchUser, downloadCover, runWithApiPriority } = require('../osuApi');
 const { refreshAndCacheBeatmapset } = require('./beatmaps');
@@ -978,7 +978,7 @@ router.patch('/:id', async (req, res, next) => {
     }
 
     // Update the hold separately from workflow status and deadline.
-    if (req.body.on_hold !== undefined || req.body.hold_until !== undefined) {
+    if (isActiveRequestStatus(request_status || oldRequest.request_status) && (req.body.on_hold !== undefined || req.body.hold_until !== undefined)) {
       const hold = normalizeRequestHold(req.body.on_hold === undefined ? Boolean(oldRequest.on_hold) : req.body.on_hold,
         req.body.hold_until === undefined ? oldRequest.hold_until : req.body.hold_until);
       if (hold.on_hold !== oldRequest.on_hold || hold.hold_until !== oldRequest.hold_until) {
