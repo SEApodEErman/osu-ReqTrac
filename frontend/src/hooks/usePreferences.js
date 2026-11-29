@@ -10,6 +10,7 @@ export const DEFAULT_PREFERENCES = {
   // Per-view table layout and filters, keyed by 'all' or a category ID.
   columns: {},
   views: {},
+  filterPresets: {},
   // Category IDs ticked on the last request that was added.
   lastCategories: null,
 };
@@ -113,6 +114,7 @@ export function usePreferences() {
     try {
       const stored = await api.get('/api/settings/preferences');
       setPreferences({ ...DEFAULT_PREFERENCES, ...stored });
+      return stored;
     } catch (error) {
       console.error('Failed to reload preferences:', error);
     }

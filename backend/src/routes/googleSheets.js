@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const { getDatabase } = require('../db');
 const { buildPublicSnapshot } = require('../utils/publicSnapshot');
+const { getPublicQueueSummary, readPublicIntake, savePublicIntake } = require('../utils/publicQueue');
+const { localDateString } = require('../utils/requestHold');
 const { getGoogleConfig } = require('../googleConfig');
 
 let safeStorage = null;
@@ -206,7 +208,7 @@ function categoryRows(snapshot, categoryModel) {
     .map((request) => [
       request.artist || '', request.title || '', request.creator || '',
       request.numDifficulties ? `${request.numDifficulties} ${request.numDifficulties === 1 ? 'diff' : 'diffs'}` : '—',
-      layout.metricKey === 'tags' ? (request.tags || []).join(', ') || '—' : (Number(request[layout.metricKey]) ? Number(request[layout.metricKey]).toFixed(2) : '—'),
+      layout.metricKey === 'tags' ? (request.tags || []).join(', ') || '—' : (Number(request[layout.metricKey]) ? Number(Number(request[layout.metricKey]).toFixed(2)) : '—'),
       request.mapStatus || 'Manual', request.status || '', request.priority || '',
       sheetDate(request.deadline), sheetDate(request.addedDate), sheetDate(request.completedDate), request.notes || '', request.osuUrl || ''
     ]);
@@ -214,7 +216,7 @@ function categoryRows(snapshot, categoryModel) {
     const categoryRequests = snapshot.requests.filter(request => request.categories.includes(category));
     rows.forEach((row, index) => {
       const modes = categoryRequests[index]?.gamemodes || [];
-      if (modes.length > 0) row[4] = `${row[4]} · ${modes.join(', ')}`;
+      if (modes.length > 0) row[4] = `${typeof row[4] === 'number' ? row[4].toFixed(2) : row[4]} · ${modes.join(', ')}`;
     });
   }
   return [headers, ...rows];
@@ -355,6 +357,7 @@ function categoryFormatting(sheet, rowCount, theme, rows, layout) {
     colors.forEach(([column, value, background, foreground]) => requests.push(colorRule(sheetId, column, value, background, foreground, rowCount)));
 
     if (layout.metricKey !== 'tags') {
+      requests.push({ repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: rowCount, startColumnIndex: 4, endColumnIndex: 5 }, cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '0.00' } } }, fields: 'userEnteredFormat.numberFormat' } });
       rows.slice(1).forEach((row, index) => {
         const stars = Number(row[4]);
         if (!(stars > 0)) return;
@@ -380,8 +383,8 @@ function dashboardRows(snapshot) {
   const { stats } = snapshot;
   const rows = [
     [`${snapshot.ownerUsername || 'osu!ReqTrac'}'s Requests Log`, '', '', ''],
-    ['Last synced', new Date(snapshot.exportedAt).toISOString().slice(0, 10), '', ''],
-    ['', '', '', ''],
+    ['Last synced', sheetDate(localDateString(new Date(snapshot.exportedAt))), '', ''],
+    snapshot.intake?.status ? ['Queue status', snapshot.intake.status, snapshot.intake.note, ''] : ['', '', '', ''],
     ['Overview', '', '', ''],
     ['Total Requests', stats.total, 'Active', stats.active],
     ['Completed', stats.completed, 'Due This Week', stats.dueSoon],
@@ -434,6 +437,8 @@ function dashboardFormatting(sheetId, rowCount, layout, theme) {
   ];
 
   const fillRange = (startRowIndex, endRowIndex, startColumnIndex, endColumnIndex, backgroundColor, foregroundColor = text, bold = false) => requests.push({ repeatCell: { range: { sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex }, cell: { userEnteredFormat: { backgroundColor, textFormat: { fontFamily: 'JetBrains Mono', fontSize: 10, bold, foregroundColor }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE' } }, fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)' } });
+  fillRange(2, 3, 0, 4, card, text, true);
+  requests.push({ repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 1, endColumnIndex: 2 }, cell: { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'dd-mmm-yyyy' } } }, fields: 'userEnteredFormat.numberFormat' } });
   fillRange(4, 5, 0, 2, card);
   fillRange(4, 5, 2, 4, blue, hexColor('#247BB8'), true);
   fillRange(5, 6, 0, 2, green, hexColor('#208D4E'), true);
@@ -493,12 +498,12 @@ async function syncSheet(db, stored, snapshot, theme) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ranges: clearedRanges })
   });
 
-  await authorized(db, stored, `${SHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent("'Dashboard'!A1:D" + dashboard.length)}?valueInputOption=USER_ENTERED`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ range: `'Dashboard'!A1:D${dashboard.length}`, majorDimension: 'ROWS', values: dashboard }) });
+  await authorized(db, stored, `${SHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent("'Dashboard'!A1:D" + dashboard.length)}?valueInputOption=RAW`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ range: `'Dashboard'!A1:D${dashboard.length}`, majorDimension: 'ROWS', values: dashboard }) });
 
   for (const category of categoryModels) {
     const rows = categoryData.get(category.title);
     const range = `${quotedSheetTitle(category.title)}!A1:M${Math.max(rows.length, 1)}`;
-    await authorized(db, stored, `${SHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ range, majorDimension: 'ROWS', values: rows }) });
+    await authorized(db, stored, `${SHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ range, majorDimension: 'ROWS', values: rows }) });
   }
 
   await authorized(db, stored, `${SHEETS_URL}/${spreadsheetId}:batchUpdate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: formattingRequests }) });
@@ -508,6 +513,18 @@ async function syncSheet(db, stored, snapshot, theme) {
   await save(db, 'google_sheet_url', url);
   return { spreadsheetId, url, syncedAt: snapshot.exportedAt };
 }
+
+router.get('/intake', async (_req, res, next) => {
+  try { res.json(await readPublicIntake(await getDatabase())); } catch (error) { next(error); }
+});
+
+router.patch('/intake', async (req, res, next) => {
+  try { res.json(await savePublicIntake(await getDatabase(), req.body)); } catch (error) { next(error); }
+});
+
+router.get('/summary', async (_req, res, next) => {
+  try { res.json(await getPublicQueueSummary(await getDatabase())); } catch (error) { next(error); }
+});
 
 router.get('/status', async (_req, res, next) => {
   try {
@@ -611,6 +628,7 @@ router.testUtils = {
   categorySheetModels,
   categoryFormatting,
   dashboardFormatting,
+  syncSheet,
   safeSheetTitle,
   sheetDate,
   starDifficultyColor,

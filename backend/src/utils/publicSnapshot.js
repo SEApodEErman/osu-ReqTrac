@@ -1,4 +1,6 @@
 const { getDatabase } = require('../db');
+const { readPublicIntake } = require('./publicQueue');
+const { localDateString } = require('./requestHold');
 const { findUserDifficulties, normalizeGamemode } = require('./requestUtils');
 
 function formatDrainTime(seconds) {
@@ -20,6 +22,8 @@ function effectiveYear(request) {
 
 async function buildPublicSnapshot() {
   const db = await getDatabase();
+  const now = new Date();
+  const today = localDateString(now);
   const connectedUsernameRow = await db.get('SELECT value FROM settings WHERE key = ?', 'connected_username');
   const connectedUserIdRow = await db.get('SELECT value FROM settings WHERE key = ?', 'connected_user_id');
   const connectedUsername = connectedUsernameRow?.value || '';
@@ -119,6 +123,7 @@ async function buildPublicSnapshot() {
       status: row.request_status,
       priority: row.priority,
       deadline: row.deadline,
+      waiting: Boolean(row.on_hold && (!row.hold_until || row.hold_until > today)),
       notes: row.notes || '',
       categories: categoryMap.get(row.id) || [],
       tags: tagMap.get(row.id) || [],
@@ -141,13 +146,11 @@ async function buildPublicSnapshot() {
   const completedRequests = requests.filter((request) => request.status === 'Completed');
   const completed = completedRequests.length;
   const active = requests.filter((request) => ['Accepted', 'Considering', 'Working'].includes(request.status)).length;
-  const now = new Date();
-  const today = now.toISOString().slice(0, 10);
   const week = new Date(now);
   week.setDate(week.getDate() + 7);
-  const weekDate = week.toISOString().slice(0, 10);
+  const weekDate = localDateString(week);
   const dueSoon = requests.filter((request) => ['Accepted', 'Considering', 'Working'].includes(request.status)
-    && request.deadline && request.deadline >= today && request.deadline <= weekDate).length;
+    && !request.waiting && request.deadline && request.deadline > today && request.deadline <= weekDate).length;
   const statusCounts = requests.reduce((counts, request) => {
     counts[request.status] = (counts[request.status] || 0) + 1;
     return counts;
@@ -199,6 +202,7 @@ async function buildPublicSnapshot() {
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
+    intake: await readPublicIntake(db),
     ownerUsername: connectedUsername,
     categoryDefinitions,
     requests,

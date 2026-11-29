@@ -206,7 +206,8 @@ export default function App() {
     tableSessionsRef.current.clear();
     setOpenRequestId(null);
     data.setStatsCategoryId('all');
-    await Promise.all([data.refreshAll(), reloadPreferences()]);
+    const [, restored] = await Promise.all([data.refreshAll(), reloadPreferences()]);
+    if (restored) setViewStates(restored.views || {});
   }, [data, reloadPreferences]);
 
   // ---- Global keyboard shortcuts -----------------------------------------
@@ -359,6 +360,12 @@ export default function App() {
   }, [setPreference, viewKey]);
 
   const saveTableSession = useCallback(session => tableSessionsRef.current.set(viewKey, session), [viewKey]);
+  const updateFilterPresets = useCallback(update => {
+    setPreference('filterPresets', current => ({
+      ...current,
+      [viewKey]: update(Array.isArray(current?.[viewKey]) ? current[viewKey] : []),
+    }));
+  }, [setPreference, viewKey]);
   const handleViewStateChange = useCallback(patch => updateViewState(viewKey, patch), [updateViewState, viewKey]);
 
   const renderView = () => {
@@ -414,6 +421,9 @@ export default function App() {
         categories={categories}
         tagSuggestions={tags}
         viewState={viewStates[viewKey]}
+        presets={preferences.filterPresets?.[viewKey]}
+        totalPresets={Object.values(preferences.filterPresets || {}).reduce((total, presets) => total + (Array.isArray(presets) ? presets.length : 0), 0)}
+        onPresetsChange={updateFilterPresets}
         savedSession={tableSessionsRef.current.get(viewKey)}
         onSaveSession={saveTableSession}
         onViewStateChange={handleViewStateChange}

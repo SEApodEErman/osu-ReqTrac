@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { testUtils } = require('../src/routes/googleSheets');
+const { getPublicQueueSummary, savePublicIntake } = require('../src/utils/publicQueue');
+const { open } = require('../src/utils/sqliteAdapter');
 
 test('Google authorization requests only per-file access and keeps PKCE and one-time state', async (t) => {
   const configPath = require.resolve('../src/googleConfig');
@@ -88,4 +90,51 @@ test('Google Sheets formatting requests do not clear written values', () => {
   for (const request of [...categoryRequests, ...dashboardRequests]) {
     assert.equal(request.updateCells, undefined);
   }
+});
+
+test('publishing writes RAW text and keeps dates and numbers typed', async t => {
+  const db = { run: async () => {} };
+  const spreadsheets = { sheets: [
+    { properties: { title: 'Dashboard', sheetId: 0 } },
+    { properties: { title: 'Hitsounds', sheetId: 1 } },
+  ] };
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'GET') return Response.json(spreadsheets);
+    if (options.method === 'PUT') {
+      assert.equal(new URL(url).searchParams.get('valueInputOption'), 'RAW');
+      writes.push(JSON.parse(options.body).values);
+    }
+    return Response.json({});
+  });
+  await testUtils.syncSheet(db, { google_access_token: 'test-status', google_sheet_id: 'test-sheet' }, {
+    exportedAt: '2026-11-27T01:00:00Z',
+    intake: { status: 'Friends only', note: '=1+1' },
+    stats: { total: 1, active: 1, completed: 0, dueSoon: 0 },
+    categoryDefinitions: [{ name: 'Hitsounds', system_key: 'hitsounds' }],
+    requests: [{ categories: ['Hitsounds'], title: 'Collab', numDifficulties: 1, highestStars: 5.5,
+      notes: '=1+1', deadline: '2026-11-29', status: 'Working' }],
+  }, 'light');
+  assert.deepEqual(writes[0][2], ['Queue status', 'Friends only', '=1+1', '']);
+  assert.equal(typeof writes[0][1][1], 'number');
+  assert.equal(writes[1][1][4], 5.5);
+  assert.equal(typeof writes[1][1][8], 'number');
+  assert.equal(writes[1][1][11], '=1+1');
+});
+
+test('live Discord counts exclude private rows and held deadlines', async t => {
+  const db = await open({ filename: ':memory:' });
+  t.after(() => db.close());
+  await db.exec(`
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE requests (is_osu_link INTEGER, beatmapset_id INTEGER, request_status TEXT, deadline TEXT, on_hold INTEGER, hold_until TEXT, notes TEXT);
+    INSERT INTO requests VALUES (1, 12345, 'Working', '2026-11-29', 1, NULL, 'private note'),
+      (1, 54321, 'Completed', NULL, 0, NULL, 'private note'),
+      (0, NULL, 'Accepted', '2026-11-29', 0, NULL, 'manual request');
+    INSERT INTO settings VALUES ('google_sheet_url', 'https://docs.google.com/spreadsheets/d/test/edit?usp=sharing');
+  `);
+  await savePublicIntake(db, { status: 'Closed', note: 'Public note' });
+  assert.deepEqual(await getPublicQueueSummary(db, new Date(2026, 10, 28)), {
+    total: 2, active: 1, completed: 1, dueSoon: 0, status: 'Closed', sheetUrl: null,
+  });
 });

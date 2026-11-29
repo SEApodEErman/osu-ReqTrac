@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import TagInput from './TagInput';
+import FilterPresets from './FilterPresets';
 import CoverImage from './ui/CoverImage';
 import { DifficultyStrip, PrioritySelect, StarBadge, StatusSelect } from './ui/Badges';
 import { usePopover } from './ui/usePopover';
@@ -330,6 +331,9 @@ export default function RequestsTable({
   categories,
   tagSuggestions,
   viewState,
+  presets,
+  totalPresets,
+  onPresetsChange,
   savedSession,
   onSaveSession,
   onViewStateChange,
@@ -660,6 +664,13 @@ export default function RequestsTable({
             </p>
           </div>
           <div className="view-actions">
+            <FilterPresets
+              presets={Array.isArray(presets) ? presets : []}
+              totalPresets={totalPresets}
+              view={view}
+              onApply={filters => updateView({ ...DEFAULT_VIEW, ...filters })}
+              onChange={onPresetsChange}
+            />
             <button type="button" className="btn btn-secondary" onClick={() => exportCsv(filteredRequests, title)} disabled={!filteredRequests.length} title="Export the requests shown below as CSV">
               <Download size={15} />Export
             </button>

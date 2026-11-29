@@ -26,6 +26,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import Avatar from './ui/Avatar';
+import PublicQueueSettings from './PublicQueueSettings';
 import { api } from '../api/client';
 import { formatDateTime } from '../utils/dates';
 import { downloadBlob } from '../utils/download';
@@ -752,6 +753,7 @@ export default function SettingsPanel({
           </Section>
 
           <Section id="google" title="Google Sheets">
+            <PublicQueueSettings onNotify={onNotify} />
             <GoogleSheets theme={preferences.theme} onNotify={onNotify} onRequestConfirmation={onRequestConfirmation} />
           </Section>
 
