@@ -18,6 +18,8 @@ async function createStatsDatabase() {
       requester_username TEXT,
       request_status TEXT NOT NULL,
       deadline TEXT,
+      on_hold INTEGER NOT NULL DEFAULT 0,
+      hold_until TEXT,
       completed_date TEXT,
       added_date TEXT
     );
@@ -50,7 +52,7 @@ async function createStatsDatabase() {
     INSERT INTO users_cache VALUES
       (10, 'Alice', 'alice.png', 'MY'),
       (20, 'Bob', 'bob.png', 'US');
-    INSERT INTO requests VALUES
+    INSERT INTO requests (id, beatmapset_id, requester_id, requester_username, request_status, deadline, completed_date, added_date) VALUES
       (1, 101, 10, 'OldAlice', 'Completed', NULL, '2025-04-01', '2025-03-10T00:00:00Z'),
       (2, 102, 20, 'Bob', 'Working', '2026-07-25', NULL, '2026-07-02'),
       (3, 103, 10, 'Alice', 'Completed', NULL, '2026-02-01', '2026-01-20T12:00:00Z');
@@ -107,6 +109,17 @@ test('dashboard statistics scope every panel by category without duplicating mul
   assert.deepEqual(empty.requesterBreakdown, []);
 
   await db.close();
+});
+
+test('held requests count as active and return to deadline counts on the follow-up day', async t => {
+  const db = await createStatsDatabase();
+  t.after(() => db.close());
+  await db.run("UPDATE requests SET on_hold = 1, hold_until = '2026-07-27' WHERE id = 2");
+  const before = await getDashboardStats(db, { categoryId: 1, now: new Date(2026, 6, 26) });
+  const followUp = await getDashboardStats(db, { categoryId: 1, now: new Date(2026, 6, 27) });
+  assert.equal(before.overview.active, 1);
+  assert.equal(before.overview.overdue, 0);
+  assert.equal(followUp.overview.overdue, 1);
 });
 
 test('dashboard statistics exclude the connected mapper from requester rankings', async () => {

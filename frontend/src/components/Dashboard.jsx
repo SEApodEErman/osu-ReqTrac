@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, Calendar, FileSpreadsheet, KeyRound, ListPlus, Plus } from 'lucide-react';
 import { countryCodeToFlag } from '../utils/countryFlag';
-import { buildAttentionGroups } from '../utils/attention';
-import { describeDeadline, compareAppDates, formatRelativeTime } from '../utils/dates';
+import { buildAttentionGroups, describeRequestDeadline, isWaitingForRequester } from '../utils/attention';
+import { compareAppDates, formatRelativeTime } from '../utils/dates';
 import { requestBelongsToDashboardCategory, getRecentDashboardRequests } from '../utils/dashboard';
 import { PRIORITY_SORT_ORDER, requestDisplayTitle } from '../utils/requestConstants';
 import { StatusPill } from './ui/Badges';
@@ -11,9 +11,10 @@ import CoverImage, { coverBackground } from './ui/CoverImage';
 
 const ATTENTION_PREVIEW = 4;
 
-function pickNowWorking(requests) {
-  const working = requests.filter(request => request.request_status === 'Working');
-  const pool = working.length ? working : requests.filter(request => request.request_status === 'Accepted');
+function pickNowWorking(requests, today) {
+  const available = requests.filter(request => !isWaitingForRequester(request, today));
+  const working = available.filter(request => request.request_status === 'Working');
+  const pool = working.length ? working : available.filter(request => request.request_status === 'Accepted');
   return [...pool].sort((a, b) => (
     compareAppDates(a.deadline, b.deadline)
     || PRIORITY_SORT_ORDER.indexOf(a.priority || 'Low') - PRIORITY_SORT_ORDER.indexOf(b.priority || 'Low')
@@ -21,8 +22,8 @@ function pickNowWorking(requests) {
   ))[0] || null;
 }
 
-function DeadlineText({ request }) {
-  const deadline = describeDeadline(request.deadline, request.request_status);
+function DeadlineText({ request, today }) {
+  const deadline = describeRequestDeadline(request, today);
   if (!deadline) return null;
   return (
     <span className={`deadline-text deadline-${deadline.tone}`}>
@@ -110,6 +111,7 @@ function OnboardingEmptyState({ isConfigured, onAddRequest, onImport, onOpenSetu
 }
 
 export default function Dashboard({
+  today,
   stats,
   statsLoading,
   requests,
@@ -128,8 +130,8 @@ export default function Dashboard({
     () => requests.filter(request => requestBelongsToDashboardCategory(request, selectedCategoryId)),
     [requests, selectedCategoryId],
   );
-  const attentionGroups = useMemo(() => buildAttentionGroups(scopedRequests), [scopedRequests]);
-  const nowWorking = useMemo(() => pickNowWorking(scopedRequests), [scopedRequests]);
+  const attentionGroups = useMemo(() => buildAttentionGroups(scopedRequests, today), [scopedRequests, today]);
+  const nowWorking = useMemo(() => pickNowWorking(scopedRequests, today), [scopedRequests, today]);
   const recentlyAdded = useMemo(() => getRecentDashboardRequests(requests, selectedCategoryId, 5), [requests, selectedCategoryId]);
   const categoryKey = selectedCategoryId === 'all' ? 'all' : selectedCategoryId;
   const overview = stats?.overview || {};
@@ -189,7 +191,7 @@ export default function Dashboard({
                     </div>
                   </div>
                   <div className="view-actions">
-                    <DeadlineText request={nowWorking} />
+                    <DeadlineText request={nowWorking} today={today} />
                     <button type="button" className="btn btn-secondary" onClick={() => onOpenRequest(nowWorking)}>Open request</button>
                   </div>
                 </div>
@@ -238,8 +240,8 @@ export default function Dashboard({
                               onOpen={onOpenRequest}
                               aside={group.key === 'sync-failed'
                                 ? <span className="pill map-failed">Sync failed</span>
-                                : describeDeadline(request.deadline, request.request_status)
-                                  ? <DeadlineText request={request} />
+                                : describeRequestDeadline(request, today)
+                                  ? <DeadlineText request={request} today={today} />
                                   : <StatusPill status={request.request_status} />}
                             />
                           ))}

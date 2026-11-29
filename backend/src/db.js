@@ -68,6 +68,8 @@ async function getDatabase() {
       request_status TEXT CHECK(request_status IN ('Accepted', 'Considering', 'Working', 'Completed', 'Cancelled')) DEFAULT 'Accepted',
       priority TEXT CHECK(priority IN ('Low', 'Medium', 'High')) DEFAULT 'Low',
       deadline DATE,
+      on_hold INTEGER NOT NULL DEFAULT 0 CHECK(on_hold IN (0, 1)),
+      hold_until TEXT,
       notes TEXT,
       input_link TEXT,
       discord_link TEXT,
@@ -156,6 +158,8 @@ async function getDatabase() {
   await addColumnIfMissing(dbInstance, 'requests', 'guest_difficulty_target_sr', 'REAL');
   await addColumnIfMissing(dbInstance, 'requests', 'guest_difficulty_name', 'TEXT');
   await addColumnIfMissing(dbInstance, 'requests', 'input_link', 'TEXT');
+  await addColumnIfMissing(dbInstance, 'requests', 'on_hold', 'INTEGER NOT NULL DEFAULT 0 CHECK(on_hold IN (0, 1))');
+  await addColumnIfMissing(dbInstance, 'requests', 'hold_until', 'TEXT');
   await migrateRequestSchema(dbInstance);
   await runApplicationMigrations(dbInstance);
   const foreignKeyErrors = await dbInstance.all('PRAGMA foreign_key_check');
@@ -452,6 +456,8 @@ async function migrateRequestSchema(db) {
     'request_status',
     'priority',
     'deadline',
+    'on_hold',
+    'hold_until',
     'notes',
     'input_link',
     'discord_link',
@@ -488,6 +494,8 @@ async function migrateRequestSchema(db) {
         request_status TEXT CHECK(request_status IN ('Accepted', 'Considering', 'Working', 'Completed', 'Cancelled')) DEFAULT 'Accepted',
         priority TEXT CHECK(priority IN ('Low', 'Medium', 'High')) DEFAULT 'Low',
         deadline DATE,
+        on_hold INTEGER NOT NULL DEFAULT 0 CHECK(on_hold IN (0, 1)),
+        hold_until TEXT,
         notes TEXT,
         input_link TEXT,
         discord_link TEXT,

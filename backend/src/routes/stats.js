@@ -1,4 +1,5 @@
 const express = require('express');
+const { ACTIONABLE_REQUEST_SQL, localDateString } = require('../utils/requestHold');
 const router = express.Router();
 const { getDatabase } = require('../db');
 
@@ -41,13 +42,6 @@ function getEffectiveYear(row) {
   if (!dateStr) return null;
   const year = new Date(dateStr).getFullYear();
   return isNaN(year) ? null : year;
-}
-
-// Calendar dates (deadlines) are stored as local YYYY-MM-DD values, so "today"
-// must be the local calendar day rather than the UTC one.
-function localDateString(date) {
-  const pad = value => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function monthKey(date) {
@@ -133,21 +127,21 @@ async function getDashboardStats(db, { categoryId = null, now = new Date(), excl
     SELECT COUNT(*) AS count
     FROM requests r
     WHERE ${scope.predicate}
-      AND r.request_status IN ('Accepted', 'Considering', 'Working')
+      AND ${ACTIONABLE_REQUEST_SQL}
       AND deadline IS NOT NULL
       AND deadline > ?
       AND deadline <= ?
-  `, [...scope.params, nowStr, oneWeekLaterStr]);
+  `, [...scope.params, nowStr, nowStr, oneWeekLaterStr]);
 
   const overdueRow = await db.get(`
     SELECT COUNT(*) AS count
     FROM requests r
     WHERE ${scope.predicate}
-      AND r.request_status IN ('Accepted', 'Considering', 'Working')
+      AND ${ACTIONABLE_REQUEST_SQL}
       AND deadline IS NOT NULL
       AND deadline != ''
       AND deadline <= ?
-  `, [...scope.params, nowStr]);
+  `, [...scope.params, nowStr, nowStr]);
 
   // 12-month activity trend: requests added and completed per calendar month.
   const firstMonth = new Date(now.getFullYear(), now.getMonth() - 11, 1);

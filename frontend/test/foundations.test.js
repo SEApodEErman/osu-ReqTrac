@@ -1,11 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareAppDates, daysUntil, describeDeadline, parseAppDate, toDateInputValue } from '../src/utils/dates.js';
-import { buildAttentionGroups, requestMatchesQuickFilters } from '../src/utils/attention.js';
+import { buildAttentionGroups, describeRequestDeadline, requestMatchesQuickFilters } from '../src/utils/attention.js';
 import { requestsToCsv } from '../src/utils/csv.js';
 import { beatmapIdFromLink, beatmapsetIdFromLink, extractOsuBeatmapLink, extractOsuBeatmapLinks, isOsuBeatmapLink } from '../src/utils/osuLinks.js';
 import { requestMatchesSearch } from '../src/utils/requestSearch.js';
 import { starRatingColor, starRatingTextColor } from '../src/utils/starRating.js';
+
+test('deadline badges and drill-throughs resume held requests on the local follow-up date', () => {
+  const request = { id: 1, request_status: 'Working', deadline: '2026-03-07', on_hold: true, hold_until: '2026-03-08' };
+  const before = new Date(2026, 2, 7);
+  const followUp = new Date(2026, 2, 8);
+  assert.equal(describeRequestDeadline(request, before).text, 'Waiting on requester');
+  assert.equal(requestMatchesQuickFilters(request, { due: 'overdue' }, before), false);
+  assert.deepEqual(buildAttentionGroups([request], before), []);
+  assert.equal(requestMatchesQuickFilters(request, { due: 'overdue' }, followUp), true);
+  assert.equal(buildAttentionGroups([request], followUp)[0].key, 'overdue');
+});
 
 test('calendar dates stay on their local day while timestamps keep their zone', () => {
   const deadline = parseAppDate('2026-10-17');

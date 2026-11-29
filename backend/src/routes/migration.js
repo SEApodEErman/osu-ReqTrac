@@ -8,6 +8,7 @@ const { parseOsuLink } = require('../utils/requestUtils');
 const { parseWorkbook, suggestMapping, validateMapping, normalizeRows } = require('../utils/spreadsheetImport');
 const { initializeMetadataSyncWorker, pauseMetadataSyncWorker, queueBeatmapMetadata } = require('../services/beatmapMetadataSync');
 const { BACKUP_VERSION, LOCAL_CREDENTIAL_SETTING_KEYS, settingsForRestore, snapshotCoverFiles, writeCoverFiles } = require('../utils/backup');
+const { normalizeRequestHold } = require('../utils/requestHold');
 const { stageBackup } = require('../utils/backupUpload');
 const { acquireBackupLock } = require('../utils/backupLock');
 const { trackBackgroundTask, waitForBackgroundTasks } = require('../utils/backgroundTasks');
@@ -209,10 +210,11 @@ async function restoreBackup(req, res, next) {
 
     // Insert requests
     for (const r of backup.rows('requests')) {
+      const hold = normalizeRequestHold(r.on_hold ?? 0, r.hold_until);
       await db.run(`
-        INSERT INTO requests (id, beatmapset_id, is_osu_link, non_osu_artist, non_osu_title, non_osu_creator, non_osu_difficulty, requester_id, requester_username, request_status, priority, deadline, notes, input_link, discord_link, osu_profile_link, added_date, completed_date, last_updated, guest_difficulty_target_sr, guest_difficulty_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [r.id, r.beatmapset_id, r.is_osu_link, r.non_osu_artist, r.non_osu_title, r.non_osu_creator, r.non_osu_difficulty, r.requester_id, r.requester_username, r.request_status, r.priority, r.deadline, r.notes, r.input_link ?? null, r.discord_link, r.osu_profile_link, r.added_date, r.completed_date, r.last_updated, r.guest_difficulty_target_sr ?? null, r.guest_difficulty_name ?? null]);
+        INSERT INTO requests (id, beatmapset_id, is_osu_link, non_osu_artist, non_osu_title, non_osu_creator, non_osu_difficulty, requester_id, requester_username, request_status, priority, deadline, notes, input_link, discord_link, osu_profile_link, added_date, completed_date, last_updated, guest_difficulty_target_sr, guest_difficulty_name, on_hold, hold_until)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [r.id, r.beatmapset_id, r.is_osu_link, r.non_osu_artist, r.non_osu_title, r.non_osu_creator, r.non_osu_difficulty, r.requester_id, r.requester_username, r.request_status, r.priority, r.deadline, r.notes, r.input_link ?? null, r.discord_link, r.osu_profile_link, r.added_date, r.completed_date, r.last_updated, r.guest_difficulty_target_sr ?? null, r.guest_difficulty_name ?? null, hold.on_hold, hold.hold_until]);
     }
 
     // Insert request_categories

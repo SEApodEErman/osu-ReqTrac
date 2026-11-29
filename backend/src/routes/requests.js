@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDatabase } = require('../db');
+const { normalizeRequestHold } = require('../utils/requestHold');
 const { fetchBeatmap, fetchBeatmaps, fetchBeatmapset, fetchUser, downloadCover, runWithApiPriority } = require('../osuApi');
 const { refreshAndCacheBeatmapset } = require('./beatmaps');
 const { createApiJob, addApiJobWork, updateApiJob, finishApiJob } = require('../osuApi');
@@ -339,6 +340,8 @@ router.get('/', async (req, res, next) => {
         request_status: reqRow.request_status,
         priority: reqRow.priority,
         deadline: reqRow.deadline,
+        on_hold: Boolean(reqRow.on_hold),
+        hold_until: reqRow.hold_until,
         notes: reqRow.notes,
         input_link: reqRow.input_link,
         discord_link: reqRow.discord_link,
@@ -970,6 +973,20 @@ router.patch('/:id', async (req, res, next) => {
         details: `Deadline updated: ${oldDeadlineStr} -> ${newDeadlineStr}`
       });
       await db.run('UPDATE requests SET deadline = ?, last_updated = CURRENT_TIMESTAMP WHERE id = ?', normalizedDeadline, requestId);
+    }
+
+    // Update the hold separately from workflow status and deadline.
+    if (req.body.on_hold !== undefined || req.body.hold_until !== undefined) {
+      const hold = normalizeRequestHold(req.body.on_hold === undefined ? Boolean(oldRequest.on_hold) : req.body.on_hold,
+        req.body.hold_until === undefined ? oldRequest.hold_until : req.body.hold_until);
+      if (hold.on_hold !== oldRequest.on_hold || hold.hold_until !== oldRequest.hold_until) {
+        await db.run('UPDATE requests SET on_hold = ?, hold_until = ?, last_updated = CURRENT_TIMESTAMP WHERE id = ?',
+          hold.on_hold, hold.hold_until, requestId);
+        const details = hold.on_hold
+          ? (hold.hold_until ? `Waiting on requester until ${hold.hold_until}.` : 'Waiting on requester.')
+          : 'Resumed request.';
+        historyLogs.push({ action: 'hold_change', details });
+      }
     }
 
     // Update notes

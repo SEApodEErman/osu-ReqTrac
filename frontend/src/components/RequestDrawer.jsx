@@ -22,9 +22,11 @@ import { StarBadge, StatusPill } from './ui/Badges';
 import { usePopover } from './ui/usePopover';
 import { api } from '../api/client';
 import { countryCodeToFlag } from '../utils/countryFlag';
-import { describeDeadline, formatDateTime, toDateInputValue } from '../utils/dates';
+import { formatDateTime, toDateInputValue } from '../utils/dates';
+import { describeRequestDeadline, isWaitingForRequester } from '../utils/attention';
 import { beatmapsetDiscussionUrl, beatmapsetUrl, openExternal, userProfileUrl } from '../utils/osuLinks';
 import {
+  ACTIVE_REQUEST_STATUSES,
   PRIORITIES,
   REQUEST_STATUSES,
   REQUEST_STATUS_HINTS,
@@ -46,6 +48,7 @@ const HISTORY_LABELS = {
   status_change: 'Status changed',
   priority_change: 'Priority changed',
   deadline_change: 'Deadline changed',
+  hold_change: 'Waiting on requester changed',
   added_date_change: 'Added date changed',
   added_date_refreshed_from_osu: 'Added date set from osu!',
   notes_change: 'Notes edited',
@@ -89,6 +92,8 @@ function formFromRequest(request, definitions) {
     request_status: request.request_status,
     priority: request.priority || 'Low',
     deadline: toDateInputValue(request.deadline),
+    on_hold: Boolean(request.on_hold),
+    hold_until: toDateInputValue(request.hold_until),
     added_date: toDateInputValue(request.added_date),
     categories: buildCategories(request, definitions),
     guest_difficulties: request.guest_difficulties?.length
@@ -163,6 +168,7 @@ function MoreMenu({ onChangeMapset, onDelete, canChangeMapset }) {
 }
 
 export default function RequestDrawer({
+  today,
   request,
   categories: categoryDefinitions,
   tagSuggestions,
@@ -235,6 +241,10 @@ export default function RequestDrawer({
       if (changed(key)) patch[key] = form[key] || (key === 'request_status' || key === 'priority' ? form[key] : null);
     }
     if (changed('deadline')) patch.deadline = form.deadline || null;
+    if (changed('on_hold') || changed('hold_until')) {
+      patch.on_hold = form.on_hold;
+      patch.hold_until = form.hold_until || null;
+    }
     if (changed('added_date')) patch.added_date = form.added_date || null;
     if (changed('tags')) patch.tags = form.tags;
     if (changed('categories') || changed('guest_difficulties')) {
@@ -346,7 +356,7 @@ export default function RequestDrawer({
   };
 
   const pending = isMetadataPending(request);
-  const deadline = describeDeadline(form.deadline, form.request_status);
+  const deadline = describeRequestDeadline(form, today);
   const requesterProfile = request.osu_profile_link || (request.requester_id ? userProfileUrl(request.requester_id) : null);
   const yourDifficulties = (difficulties || []).filter(difficulty => isDifficultySelected(form.guest_difficulties, difficulty.id));
 
@@ -455,6 +465,21 @@ export default function RequestDrawer({
                 </div>
               </div>
             </div>
+
+            {ACTIVE_REQUEST_STATUSES.includes(form.request_status) && <div className="field">
+              <span className="field-label">Waiting on requester</span>
+              {isWaitingForRequester(form, today) ? (
+                <div className="view-actions">
+                  <label className="field">
+                    <span className="field-hint">Resume on (optional)</span>
+                    <input type="date" className="input" value={form.hold_until} onChange={event => set('hold_until', event.target.value)} />
+                  </label>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForm(current => ({ ...current, on_hold: false, hold_until: '' }))}>Resume</button>
+                </div>
+              ) : (
+                <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setForm(current => ({ ...current, on_hold: true, hold_until: '' }))}>Wait for requester</button>
+              )}
+            </div>}
 
             <div className="field">
               <span className="field-label">Categories</span>

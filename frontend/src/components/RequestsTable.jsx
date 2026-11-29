@@ -22,8 +22,8 @@ import CoverImage from './ui/CoverImage';
 import { DifficultyStrip, PrioritySelect, StarBadge, StatusSelect } from './ui/Badges';
 import { usePopover } from './ui/usePopover';
 import { compileRequestSearch } from '../utils/requestSearch';
-import { requestMatchesQuickFilters } from '../utils/attention';
-import { compareAppDates, describeDeadline, formatDate } from '../utils/dates';
+import { describeRequestDeadline, requestMatchesQuickFilters } from '../utils/attention';
+import { compareAppDates, formatDate } from '../utils/dates';
 import { requestsToCsv, downloadTextFile } from '../utils/csv';
 import { beatmapsetUrl, openExternal } from '../utils/osuLinks';
 import {
@@ -69,7 +69,7 @@ const SORT_FIELDS = {
   added: 'added_date',
 };
 
-const STATUS_FILTER_LABELS = { active: 'Active', 'not-working': 'Not started' };
+const STATUS_FILTER_LABELS = { active: 'Active', 'not-working': 'Not started', 'needs-decision': 'Needs a decision', waiting: 'Waiting on requester' };
 const DUE_FILTER_LABELS = { overdue: 'Overdue or due today', week: 'Due in 7 days', 'any-deadline': 'Has a deadline' };
 
 function orderedIndex(value, order) {
@@ -107,8 +107,8 @@ function sortRequests(requests, sortBy, sortOrder) {
   });
 }
 
-function DeadlineCell({ request }) {
-  const deadline = describeDeadline(request.deadline, request.request_status);
+function DeadlineCell({ request, today }) {
+  const deadline = describeRequestDeadline(request, today);
   if (!deadline) return <span className="cell-muted">—</span>;
   return (
     <span className={`deadline-text deadline-${deadline.tone}`} title={formatDate(request.deadline)}>
@@ -119,6 +119,7 @@ function DeadlineCell({ request }) {
 
 const RequestRow = memo(function RequestRow({
   request,
+  today,
   index,
   columns,
   showGuestDifficulties,
@@ -178,7 +179,7 @@ const RequestRow = memo(function RequestRow({
       case 'priority':
         return <td key={key}><PrioritySelect value={request.priority} onChange={priority => onUpdate(request.id, { priority })} /></td>;
       case 'deadline':
-        return <td key={key}><DeadlineCell request={request} /></td>;
+        return <td key={key}><DeadlineCell request={request} today={today} /></td>;
       case 'notes':
         return <td key={key} title={request.notes || undefined}>{request.notes ? <span className="cell-notes">{request.notes}</span> : <span className="cell-muted">—</span>}</td>;
       case 'added':
@@ -321,6 +322,7 @@ function BulkTagButton({ suggestions, onApply }) {
 }
 
 export default function RequestsTable({
+  today,
   title,
   categoryDefinition,
   requests,
@@ -369,11 +371,10 @@ export default function RequestsTable({
 
   const filteredRequests = useMemo(() => {
     const quick = { status: view.status, priority: view.priority, tag: view.tag, due: view.due, sync: view.sync };
-    const now = new Date();
     const matchesSearch = compileRequestSearch(deferredSearch);
-    const matching = requests.filter(request => requestMatchesQuickFilters(request, quick, now) && matchesSearch(request));
+    const matching = requests.filter(request => requestMatchesQuickFilters(request, quick, today) && matchesSearch(request));
     return sortRequests(matching, view.sortBy, view.sortOrder);
-  }, [deferredSearch, requests, view.due, view.priority, view.sortBy, view.sortOrder, view.status, view.sync, view.tag]);
+  }, [deferredSearch, requests, today, view.due, view.priority, view.sortBy, view.sortOrder, view.status, view.sync, view.tag]);
 
   // Only rows the user can currently see are ever acted on in bulk.
   const selectedVisibleIds = useMemo(
@@ -696,6 +697,8 @@ export default function RequestsTable({
             <option value="">Any status</option>
             <option value="active">Active</option>
             <option value="not-working">Not started</option>
+            <option value="needs-decision">Needs a decision</option>
+            <option value="waiting">Waiting on requester</option>
             {REQUEST_STATUSES.map(status => <option key={status} value={status}>{status}</option>)}
           </select>
           <select className="input" value={view.priority} onChange={event => updateView({ priority: event.target.value })} aria-label="Filter by priority">
@@ -782,6 +785,7 @@ export default function RequestsTable({
                   <RequestRow
                     key={request.id}
                     request={request}
+                    today={today}
                     index={index}
                     columns={columns}
                     showGuestDifficulties={showGuestDifficulties}

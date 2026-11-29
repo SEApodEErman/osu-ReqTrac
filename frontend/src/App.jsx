@@ -18,6 +18,7 @@ import { useAppData } from './hooks/useAppData';
 import { usePreferences } from './hooks/usePreferences';
 import { useToasts } from './hooks/useToasts';
 import { useRequestActions } from './hooks/useRequestActions';
+import { useLocalDay } from './hooks/useLocalDay';
 import { ACTIVE_REQUEST_STATUSES } from './utils/requestConstants';
 import { beatmapIdFromLink, beatmapsetIdFromLink, extractOsuBeatmapLink } from './utils/osuLinks';
 import { resolveTheme, SYSTEM_THEME_QUERY } from './utils/theme';
@@ -30,6 +31,7 @@ function isTypingTarget(element) {
 }
 
 export default function App() {
+  const today = useLocalDay();
   const { preferences, isLoaded: preferencesLoaded, hydrate, setPreference, reload: reloadPreferences } = usePreferences();
   const data = useAppData({ onSettingsLoaded: settings => hydrate(settings?.preferences) });
   const toasts = useToasts();
@@ -53,6 +55,11 @@ export default function App() {
   const setupShownRef = useRef(false);
 
   const { requests: allRequests, settings, categories, tags, refreshRequests, refreshRequestsById, refreshStats } = data;
+  const previousDay = useRef(today);
+  useEffect(() => {
+    if (previousDay.current !== today) void refreshStats();
+    previousDay.current = today;
+  }, [today, refreshStats]);
   const isConfigured = Boolean(settings?.isConfigured);
   const connectedAccount = settings?.connectedAccount || null;
 
@@ -349,6 +356,7 @@ export default function App() {
     if (activeView === 'overview') {
       return (
         <Dashboard
+          today={today}
           stats={data.stats}
           statsLoading={data.statsLoading}
           requests={requests}
@@ -388,6 +396,7 @@ export default function App() {
     }
     return (
       <RequestsTable
+        today={today}
         key={viewKey}
         title={activeCategory?.name || 'All requests'}
         categoryDefinition={activeCategory}
@@ -447,6 +456,7 @@ export default function App() {
 
       {drawerRequest && (
         <RequestDrawer
+          today={today}
           key={drawerRequest.id}
           request={drawerRequest}
           categories={categories}
