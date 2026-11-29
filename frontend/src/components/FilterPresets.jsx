@@ -28,8 +28,12 @@ export default function FilterPresets({ presets, totalPresets, view, onApply, on
       onChange(current => current.map(preset => preset.id === editingId ? { ...preset, name: label } : preset));
     } else {
       const { search, status, priority, tag, due, sync, sortBy, sortOrder } = view;
+      if (includeSearch && search.length > 500) {
+        setError('Saved searches can contain up to 500 characters.');
+        return;
+      }
       const filters = { status, priority, tag, due, sync, sortBy, sortOrder };
-      if (includeSearch) filters.search = search.slice(0, 500);
+      if (includeSearch) filters.search = search;
       const preset = { id: crypto.randomUUID(), name: label, filters };
       onChange(current => [...current, preset]);
     }
