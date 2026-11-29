@@ -2621,6 +2621,17 @@ button.kpi:hover {
   gap: var(--space-4);
 }
 
+.checklist-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.checklist-category {
+  grid-column: 2 / -1;
+}
+
 .priority-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

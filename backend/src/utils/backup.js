@@ -8,6 +8,7 @@ const DATA_TABLES = [
   'categories',
   'request_categories',
   'request_guest_difficulties',
+  'request_checklist_items',
   'beatmap_cache',
   'beatmap_metadata_sync',
   'users_cache',
@@ -61,7 +62,7 @@ function validateBackup(backup) {
     throw new Error(`Unsupported backup version. Expected ${BACKUP_VERSION}, 4.0.0, 3.0.0, 2.0.0, or 1.0.0.`);
   }
   for (const table of DATA_TABLES.filter(table => {
-    if (table === 'unavailable_osu_users') return false;
+    if (['unavailable_osu_users', 'request_checklist_items'].includes(table)) return false;
     if (['categories', 'request_guest_difficulties', 'user_username_history'].includes(table)) return backup.version === BACKUP_VERSION;
     if (table === 'beatmap_metadata_sync') return backup.version !== '1.0.0';
     return true;

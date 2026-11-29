@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { getDatabase } = require('../db');
 const { normalizeRequestHold } = require('../utils/requestHold');
+const { normalizeChecklist, replaceChecklist } = require('../utils/requestChecklist');
 const { fetchBeatmap, fetchBeatmaps, fetchBeatmapset, fetchUser, downloadCover, runWithApiPriority } = require('../osuApi');
 const { refreshAndCacheBeatmapset } = require('./beatmaps');
 const { createApiJob, addApiJobWork, updateApiJob, finishApiJob } = require('../osuApi');
@@ -921,6 +922,7 @@ router.patch('/:id', async (req, res, next) => {
     }
 
     const historyLogs = [];
+    const checklist = req.body.checklist === undefined ? null : normalizeChecklist(req.body.checklist);
     let refreshBeatmapsetId = null;
     await db.exec('BEGIN TRANSACTION');
     transactionStarted = true;
@@ -1150,6 +1152,11 @@ router.patch('/:id', async (req, res, next) => {
       }
     }
 
+    if (checklist) {
+      await replaceChecklist(db, requestId, checklist);
+      historyLogs.push({ action: 'checklist_change', details: `${checklist.filter(item => item.checked).length} of ${checklist.length} tasks complete.` });
+    }
+
     // Write history records
     for (const log of historyLogs) {
       await db.run(
@@ -1312,6 +1319,24 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 // GET /api/requests/:id/history - get history log for modal
+router.get('/:id/checklist', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const db = await getDatabase();
+    if (!Number.isSafeInteger(id) || id < 1 || !await db.get('SELECT id FROM requests WHERE id = ?', id)) {
+      return res.status(404).json({ error: 'Request not found' });
+    }
+    const items = await db.all(`
+      SELECT i.id, i.label, i.checked, i.category_id, c.name AS category_name
+      FROM request_checklist_items i LEFT JOIN categories c ON c.id = i.category_id
+      WHERE i.request_id = ? ORDER BY i.sort_order, i.id
+    `, id);
+    res.json(items.map(item => ({ ...item, checked: Boolean(item.checked) })));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/:id/history', async (req, res, next) => {
   try {
     const requestId = parseInt(req.params.id, 10);

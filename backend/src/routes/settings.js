@@ -232,6 +232,7 @@ router.post('/delete-all-data', async (req, res, next) => {
     for (const table of [
       'request_categories',
       'request_guest_difficulties',
+      'request_checklist_items',
       'request_tags',
       'history',
       'requests',

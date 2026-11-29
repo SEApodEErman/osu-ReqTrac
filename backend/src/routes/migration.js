@@ -81,6 +81,7 @@ router.get('/export', async (req, res, next) => {
     const categories = await db.all('SELECT * FROM categories');
     const request_categories = await db.all('SELECT * FROM request_categories');
     const request_guest_difficulties = await db.all('SELECT * FROM request_guest_difficulties');
+    const request_checklist_items = await db.all('SELECT * FROM request_checklist_items');
     const beatmap_cache = await db.all('SELECT * FROM beatmap_cache');
     const users_cache = await db.all('SELECT * FROM users_cache');
     const user_username_history = await db.all('SELECT * FROM user_username_history');
@@ -99,6 +100,7 @@ router.get('/export', async (req, res, next) => {
       categories,
       request_categories,
       request_guest_difficulties,
+      request_checklist_items,
       beatmap_cache,
       users_cache,
       user_username_history,
@@ -169,6 +171,7 @@ async function restoreBackup(req, res, next) {
     // Clear existing tables
     await db.run('DELETE FROM request_categories');
     await db.run('DELETE FROM request_guest_difficulties');
+    await db.run('DELETE FROM request_checklist_items');
     await db.run('DELETE FROM request_tags');
     await db.run('DELETE FROM history');
     await db.run('DELETE FROM requests');
@@ -248,6 +251,13 @@ async function restoreBackup(req, res, next) {
     }
 
     // Insert beatmap_cache
+    for (const item of backup.rows('request_checklist_items')) {
+      await db.run(`
+        INSERT INTO request_checklist_items (id, request_id, category_id, label, checked, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `, item.id, item.request_id, item.category_id, item.label, item.checked, item.sort_order);
+    }
+
     for (const bc of backup.rows('beatmap_cache')) {
       await db.run(`
         INSERT INTO beatmap_cache (beatmapset_id, artist, title, creator, creator_id, cover_url, local_cover_path, ranked_status, difficulties_json, ranked_date, osu_last_updated, submitted_date, metadata_complete, last_updated)

@@ -4,6 +4,7 @@ const { open } = require('../src/utils/sqliteAdapter');
 const { runApplicationMigrations } = require('../src/db');
 const { normalizeGuestDifficulties, replaceGuestDifficulties } = require('../src/utils/catalog');
 const { findUserDifficulties } = require('../src/utils/requestUtils');
+const { normalizeChecklist, replaceChecklist } = require('../src/utils/requestChecklist');
 
 test('application migration backfills dynamic categories, guest rows, and case-insensitive tags idempotently', async () => {
   const db = await open({ filename: ':memory:' });
@@ -51,6 +52,18 @@ test('application migration backfills dynamic categories, guest rows, and case-i
   assert.equal((await db.get('SELECT COUNT(*) AS count FROM tags')).count, 1);
   assert.equal((await db.get('SELECT COUNT(*) AS count FROM schema_migrations WHERE version = 1')).count, 1);
   assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
+  const categoryId = (await db.get('SELECT category_id FROM request_categories WHERE id = 1')).category_id;
+  const items = normalizeChecklist([{ id: '23e45678-1234-4321-8123-123456789abc', label: '  Review timing ', checked: true, category_id: categoryId }]);
+  await db.exec('BEGIN');
+  await replaceChecklist(db, 1, items);
+  await db.exec('COMMIT');
+  await db.run('DELETE FROM request_categories WHERE id = 1');
+  assert.deepEqual(await db.get('SELECT label, checked, category_id FROM request_checklist_items'),
+    { label: 'Review timing', checked: 1, category_id: categoryId });
+  await db.run('DELETE FROM categories WHERE id = ?', categoryId);
+  assert.equal((await db.get('SELECT category_id FROM request_checklist_items')).category_id, null);
+  await db.run('DELETE FROM requests WHERE id = 1');
+  assert.deepEqual(await db.all('SELECT id FROM request_checklist_items'), []);
   await db.close();
 });
 

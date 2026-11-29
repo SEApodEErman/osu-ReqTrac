@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import Dialog from './ui/Dialog';
 import ManualGuestDifficultyEditor from './ManualGuestDifficultyEditor';
+import RequestChecklist from './RequestChecklist';
 import TagInput from './TagInput';
 import Avatar from './ui/Avatar';
 import { coverBackground } from './ui/CoverImage';
@@ -51,6 +52,7 @@ const HISTORY_LABELS = {
   priority_change: 'Priority changed',
   deadline_change: 'Deadline changed',
   hold_change: 'Waiting on requester changed',
+  checklist_change: 'Checklist changed',
   added_date_change: 'Added date changed',
   added_date_refreshed_from_osu: 'Added date set from osu!',
   notes_change: 'Notes edited',
@@ -96,6 +98,7 @@ function formFromRequest(request, definitions) {
     deadline: toDateInputValue(request.deadline),
     on_hold: Boolean(request.on_hold),
     hold_until: toDateInputValue(request.hold_until),
+    checklist: null,
     added_date: toDateInputValue(request.added_date),
     categories: buildCategories(request, definitions),
     guest_difficulties: request.guest_difficulties?.length
@@ -191,6 +194,7 @@ export default function RequestDrawer({
   const [isSaving, setIsSaving] = useState(false);
   const [busyAction, setBusyAction] = useState(null);
   const [mapsetLink, setMapsetLink] = useState('');
+  const [checklistError, setChecklistError] = useState(false);
   const [showMapsetChange, setShowMapsetChange] = useState(false);
   const [linkToOsu, setLinkToOsu] = useState('');
 
@@ -205,10 +209,28 @@ export default function RequestDrawer({
   // Pick up outside changes (inline edits, syncs) while there are no local edits.
   useEffect(() => {
     if (!isDirtyRef.current) {
-      setForm(initialForm);
-      setBaseline(initialForm);
+      setForm(current => ({ ...initialForm, checklist: current.checklist }));
+      setBaseline(current => ({ ...initialForm, checklist: current.checklist }));
     }
   }, [initialForm]);
+
+  const loadChecklist = useCallback(async (signal) => {
+    setChecklistError(false);
+    try {
+      const items = await api.get(`/api/requests/${request.id}/checklist`, { signal });
+      if (signal?.aborted) return;
+      setForm(current => ({ ...current, checklist: items }));
+      setBaseline(current => ({ ...current, checklist: items }));
+    } catch {
+      if (!signal?.aborted) setChecklistError(true);
+    }
+  }, [request.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadChecklist(controller.signal);
+    return () => controller.abort();
+  }, [loadChecklist]);
 
   const loadDifficulties = useCallback(async () => {
     if (!request.is_osu_link || !request.beatmapset_id) {
@@ -255,6 +277,7 @@ export default function RequestDrawer({
     }
     if (changed('added_date')) patch.added_date = form.added_date || null;
     if (changed('tags')) patch.tags = form.tags;
+    if (form.checklist && changed('checklist')) patch.checklist = form.checklist;
     if (changed('categories') || changed('guest_difficulties')) {
       patch.categories = form.categories.filter(category => category.checked).map(category => ({
         category_id: category.id,
@@ -286,12 +309,16 @@ export default function RequestDrawer({
       onNotify('Keep at least one category on the request.', 'warning');
       return false;
     }
+    if (form.checklist?.some(item => !item.label.trim())) {
+      onNotify('Give each checklist task a name before saving.', 'warning');
+      return false;
+    }
     savingRef.current = true;
     setIsSaving(true);
     try {
       const ok = await actions.updateRequest(request.id, buildPatch());
       if (ok) {
-        setBaseline(form);
+        setBaseline(current => ({ ...form, checklist: form.checklist ?? current.checklist }));
         if (tab === 'history') void loadHistory();
       }
       return ok;
@@ -515,6 +542,16 @@ export default function RequestDrawer({
                 <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setForm(current => ({ ...current, on_hold: true, hold_until: '' }))}>Wait for requester</button>
               )}
             </div>}
+
+            {form.checklist ? (
+              <RequestChecklist
+                items={form.checklist}
+                categories={categoryDefinitions}
+                onChange={update => setForm(current => ({ ...current, checklist: update(current.checklist) }))}
+              />
+            ) : checklistError ? (
+              <div className="view-actions"><span className="muted">Couldn’t load checklist.</span><button type="button" className="btn btn-link" onClick={() => void loadChecklist()}>Retry</button></div>
+            ) : <span className="muted">Loading checklist…</span>}
 
             <div className="field">
               <span className="field-label">Categories</span>

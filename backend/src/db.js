@@ -425,6 +425,28 @@ async function runApplicationMigrations(db) {
       throw error;
     }
   }
+
+  if (!applied.has(5)) {
+    await db.exec('BEGIN IMMEDIATE TRANSACTION');
+    try {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS request_checklist_items (
+          id TEXT PRIMARY KEY NOT NULL,
+          request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+          category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+          label TEXT NOT NULL CHECK(length(trim(label)) BETWEEN 1 AND 240),
+          checked INTEGER NOT NULL DEFAULT 0 CHECK(checked IN (0, 1)),
+          sort_order INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_checklist_request ON request_checklist_items(request_id, sort_order);
+      `);
+      await db.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', 5, 'add request checklists');
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK');
+      throw error;
+    }
+  }
 }
 
 // Add a column to a table if it does not already exist
