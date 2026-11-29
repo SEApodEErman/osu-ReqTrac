@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { open } = require('../src/utils/sqliteAdapter');
-const { getDashboardStats, resolveStatsCategoryId } = require('../src/routes/stats');
+const { getDashboardStats, getDeadlineDigest, resolveStatsCategoryId } = require('../src/routes/stats');
 
 async function createStatsDatabase() {
   const db = await open({ filename: ':memory:' });
@@ -120,6 +120,16 @@ test('held requests count as active and return to deadline counts on the follow-
   assert.equal(before.overview.active, 1);
   assert.equal(before.overview.overdue, 0);
   assert.equal(followUp.overview.overdue, 1);
+});
+
+test('deadline digest includes overdue and the next 48 hours, with the same hold rule', async t => {
+  const db = await createStatsDatabase();
+  t.after(() => db.close());
+  assert.deepEqual(await getDeadlineDigest(db, new Date(2026, 6, 22, 9)), { day: '2026-07-22', overdue: 0, dueSoon: 0 });
+  assert.deepEqual(await getDeadlineDigest(db, new Date(2026, 6, 23, 9)), { day: '2026-07-23', overdue: 0, dueSoon: 1 });
+  await db.run("UPDATE requests SET on_hold = 1, hold_until = '2026-07-27' WHERE id = 2");
+  assert.deepEqual(await getDeadlineDigest(db, new Date(2026, 6, 26, 9)), { day: '2026-07-26', overdue: 0, dueSoon: 0 });
+  assert.deepEqual(await getDeadlineDigest(db, new Date(2026, 6, 27, 9)), { day: '2026-07-27', overdue: 1, dueSoon: 0 });
 });
 
 test('dashboard statistics exclude the connected mapper from requester rankings', async () => {

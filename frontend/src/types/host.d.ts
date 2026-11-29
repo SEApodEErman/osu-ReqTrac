@@ -2,6 +2,7 @@ export {};
 
 declare global {
   const __APP_VERSION__: string;
+  type DesktopOptions = { closeToTray: boolean; deadlineReminders: boolean; notificationsSupported: boolean };
 
   interface Window {
     electronAPI?: {
@@ -13,6 +14,10 @@ declare global {
         pick(id: number): Promise<boolean>;
         clear(id: number): Promise<void>;
         open(id: number): Promise<void>;
+      };
+      desktopOptions: {
+        get(): Promise<DesktopOptions>;
+        set(key: 'closeToTray' | 'deadlineReminders', value: boolean): Promise<DesktopOptions>;
       };
       readClipboardText(): Promise<string>;
       installUpdate(): Promise<void>;

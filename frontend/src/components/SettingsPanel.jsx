@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import Avatar from './ui/Avatar';
 import PublicQueueSettings from './PublicQueueSettings';
+import DesktopOptions from './DesktopOptions';
 import { api } from '../api/client';
 import { formatDateTime } from '../utils/dates';
 import { downloadBlob } from '../utils/download';
@@ -739,6 +740,7 @@ export default function SettingsPanel({
             <Row title="Keyboard shortcuts" description="Add requests, search, and move through the table without the mouse.">
               <button type="button" className="btn btn-secondary" onClick={onOpenShortcuts}><Keyboard size={14} />Show shortcuts</button>
             </Row>
+            {window.electronAPI?.desktopOptions && <DesktopOptions desktop={window.electronAPI.desktopOptions} onNotify={onNotify} />}
             <Row title="First-run setup" description="Walk through connecting osu! and adding your account again.">
               <button type="button" className="btn btn-ghost" onClick={onOpenSetup}>Run setup</button>
             </Row>

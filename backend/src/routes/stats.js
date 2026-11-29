@@ -318,6 +318,26 @@ async function getDashboardStats(db, { categoryId = null, now = new Date(), excl
   };
 }
 
+async function getDeadlineDigest(db, now = new Date()) {
+  const day = localDateString(now);
+  const limit = localDateString(new Date(now.getTime() + 48 * 60 * 60 * 1000));
+  const counts = await db.get(`
+    SELECT COUNT(*) FILTER (WHERE r.deadline < ?) AS overdue,
+      COUNT(*) FILTER (WHERE r.deadline >= ?) AS dueSoon
+    FROM requests r
+    WHERE ${ACTIONABLE_REQUEST_SQL} AND r.deadline IS NOT NULL AND r.deadline != '' AND r.deadline <= ?
+  `, day, day, day, limit);
+  return { day, ...counts };
+}
+
+router.get('/deadline-digest', async (_req, res, next) => {
+  try {
+    res.json(await getDeadlineDigest(await getDatabase()));
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/stats - get dashboard statistics
 router.get('/', async (req, res, next) => {
   try {
@@ -337,4 +357,5 @@ router.get('/', async (req, res, next) => {
 
 module.exports = router;
 module.exports.getDashboardStats = getDashboardStats;
+module.exports.getDeadlineDigest = getDeadlineDigest;
 module.exports.resolveStatsCategoryId = resolveStatsCategoryId;

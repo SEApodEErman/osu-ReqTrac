@@ -1,8 +1,9 @@
 const { autoUpdater } = require('electron-updater');
+let updateDownloaded = false;
 
 // Wires up auto-updates against the GitHub Releases published by electron-builder.
 // Safe to call once the main window exists. No-ops in dev / unpackaged runs.
-function initAutoUpdater(mainWindow) {
+function initAutoUpdater(getMainWindow) {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -19,7 +20,9 @@ function initAutoUpdater(mainWindow) {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    mainWindow.webContents.send('update-downloaded', { version: info.version });
+    updateDownloaded = true;
+    const window = getMainWindow();
+    if (window && !window.isDestroyed()) window.webContents.send('update-downloaded', { version: info.version });
   });
 
   // Check on startup; electron-updater safely skips when not packaged.
@@ -28,7 +31,9 @@ function initAutoUpdater(mainWindow) {
   });
 }
 
-function installUpdate() {
+function installUpdate(allowQuit) {
+  if (!updateDownloaded) throw new Error('The update has not finished downloading.');
+  allowQuit();
   autoUpdater.quitAndInstall();
 }
 

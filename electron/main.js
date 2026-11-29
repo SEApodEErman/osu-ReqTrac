@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, ipcMain, nativeImage, powerMonitor, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -37,6 +37,8 @@ if (!isDev) {
 const { startServer } = require('../backend/src/index');
 const { initAutoUpdater, installUpdate } = require('./updater');
 const { createProjectFolders } = require('./projectFolders');
+const { createDeadlineDigest } = require('./deadlineDigest');
+const { readLocalSettings, writeLocalSettings } = require('./localSettings');
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -48,6 +50,10 @@ let mainWindow;
 let backendPort;
 let flashFrameTimer;
 let rendererOrigin;
+let tray;
+let quitting = false;
+let digestTimer;
+let currentNotification;
 
 const APP_BACKGROUND = '#121016';
 const DEFAULT_BOUNDS = { width: 1400, height: 900 };
@@ -88,6 +94,66 @@ const projectFolders = createProjectFolders({
 for (const action of ['status', 'pick', 'clear', 'open']) {
   registerDesktopHandler(`project-folder:${action}`, projectFolders[action]);
 }
+
+const desktopFile = path.join(app.getPath('userData'), 'desktop-settings.json');
+const readDesktop = () => readLocalSettings(desktopFile);
+const getDesktopOptions = () => {
+  const settings = readDesktop();
+  return { closeToTray: settings.closeToTray === true, deadlineReminders: settings.deadlineReminders === true, notificationsSupported: Notification.isSupported() };
+};
+
+function setTrayEnabled(enabled) {
+  if (!enabled) {
+    tray?.destroy();
+    tray = null;
+    return;
+  }
+  if (tray) return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, '../build/icon.png')).resize({ width: 16, height: 16 });
+  const nextTray = new Tray(icon);
+  try {
+    nextTray.setToolTip('osu!ReqTrac');
+    nextTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open osu!ReqTrac', click: () => void showMainWindow() },
+      { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+    ]));
+    nextTray.on('click', () => void showMainWindow());
+    tray = nextTray;
+  } catch (error) {
+    nextTray.destroy();
+    throw error;
+  }
+}
+
+const checkDeadlineDigest = createDeadlineDigest({
+  enabled: () => !quitting && readDesktop().deadlineReminders === true && Notification.isSupported(),
+  lastShown: () => readDesktop().lastDigestDay,
+  getSummary: () => getLocalApi('/api/stats/deadline-digest'),
+  notify: ({ overdue, dueSoon }) => {
+    const body = [overdue && `${overdue} overdue`, dueSoon && `${dueSoon} due within 48 hours`].filter(Boolean).join(' · ');
+    currentNotification = new Notification({ title: 'osu!ReqTrac deadlines', body });
+    currentNotification.on('click', () => void showMainWindow());
+    currentNotification.on('failed', (_event, error) => console.warn('Deadline notification failed:', error));
+    currentNotification.show();
+  },
+  recordShown: day => writeLocalSettings(desktopFile, { ...readDesktop(), lastDigestDay: day }),
+});
+const checkReminders = () => checkDeadlineDigest().catch(error => console.warn('Could not check deadline reminders:', error.message));
+
+registerDesktopHandler('desktop:get-options', getDesktopOptions);
+registerDesktopHandler('desktop:set-option', (key, value) => {
+  if (!['closeToTray', 'deadlineReminders'].includes(key) || typeof value !== 'boolean') throw new Error('Invalid desktop preference.');
+  const previous = readDesktop();
+  if (key === 'closeToTray') setTrayEnabled(value);
+  try {
+    writeLocalSettings(desktopFile, { ...previous, [key]: value });
+  } catch (error) {
+    if (key === 'closeToTray') setTrayEnabled(previous.closeToTray === true);
+    throw error;
+  }
+  if (key === 'deadlineReminders' && value) void checkReminders();
+  return getDesktopOptions();
+});
 
 function readWindowState() {
   try {
@@ -149,24 +215,28 @@ function statusPage(title, message, { spinner = false, closable = false } = {}) 
 }
 
 function focusMainWindow() {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
 }
 
-function handleProtocolArguments(commandLine) {
-  const callbackUrl = commandLine.find((argument) => argument.startsWith('osureqtrac://'));
-  if (callbackUrl) focusMainWindow();
+async function showMainWindow() {
+  if (quitting) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    await createWindow();
+    await loadApplication();
+  }
+  focusMainWindow();
 }
 
-app.on('second-instance', (_event, commandLine) => {
-  handleProtocolArguments(commandLine);
+app.on('second-instance', () => {
+  if (app.isReady()) void showMainWindow();
 });
 
 app.on('open-url', (event, url) => {
   event.preventDefault();
-  if (url.startsWith('osureqtrac://')) focusMainWindow();
+  if (url.startsWith('osureqtrac://') && app.isReady()) void showMainWindow();
 });
 
 ipcMain.handle('window:minimize', () => mainWindow?.minimize());
@@ -191,7 +261,14 @@ ipcMain.handle('window:flash-frame', () => {
   }, 5000);
   return true;
 });
-ipcMain.handle('update:install', () => installUpdate());
+registerDesktopHandler('update:install', () => {
+  try {
+    installUpdate(() => { quitting = true; });
+  } catch (error) {
+    quitting = false;
+    throw error;
+  }
+});
 ipcMain.handle('clipboard:read-text', () => clipboard.readText());
 ipcMain.handle('open-external', (_event, url) => {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
@@ -227,6 +304,13 @@ async function createWindow() {
     mainWindow.show();
   });
   trackWindowState(mainWindow);
+  mainWindow.on('close', event => {
+    if (tray && !quitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  mainWindow.on('closed', () => { mainWindow = null; });
 
   const sendMaximizedState = () => {
     if (!mainWindow?.isDestroyed()) {
@@ -305,12 +389,17 @@ async function loadApplication() {
 
 app.whenReady().then(async () => {
   app.setAsDefaultProtocolClient('osureqtrac');
-  await createWindow();
-  await loadApplication();
+  if (process.platform === 'win32') app.setAppUserModelId('com.osureqtrac.app');
+  try { setTrayEnabled(getDesktopOptions().closeToTray); } catch (error) { console.warn('Could not start the tray:', error.message); }
+  await showMainWindow();
+  powerMonitor.on('resume', checkReminders);
+  digestTimer = setInterval(checkReminders, 15 * 60 * 1000);
+  digestTimer.unref();
+  void checkReminders();
 
   // Check for updates in production (no-op when unpackaged/dev).
   if (!isDev) {
-    initAutoUpdater(mainWindow);
+    initAutoUpdater(() => mainWindow);
   }
 });
 
@@ -318,8 +407,13 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('activate', async () => {
-  if (BrowserWindow.getAllWindows().length > 0) return;
-  await createWindow();
-  await loadApplication();
+app.on('before-quit', () => {
+  quitting = true;
+  clearInterval(digestTimer);
+  powerMonitor.removeListener('resume', checkReminders);
+  setTrayEnabled(false);
+});
+
+app.on('activate', () => {
+  void showMainWindow();
 });

@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     clear: id => ipcRenderer.invoke('project-folder:clear', id),
     open: id => ipcRenderer.invoke('project-folder:open', id),
   },
+  desktopOptions: {
+    get: () => ipcRenderer.invoke('desktop:get-options'),
+    set: (key, value) => ipcRenderer.invoke('desktop:set-option', key, value),
+  },
   windowControls: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
