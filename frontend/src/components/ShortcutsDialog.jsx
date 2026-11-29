@@ -27,6 +27,7 @@ const GROUPS = [
   ]],
   ['In a request', [
     ['Save changes', [MOD, 'S']],
+    ['Previous or next request', ['Alt', '↑ / ↓']],
     ['Close', ['Esc']],
   ]],
   ['Adding a request', [

@@ -450,6 +450,9 @@ export default function RequestsTable({
 
   const filteredRef = useRef(filteredRequests);
   filteredRef.current = filteredRequests;
+  const openInOrder = useCallback(request => {
+    onOpenRequest(request, filteredRef.current.map(row => row.id));
+  }, [onOpenRequest]);
 
   const toggleSelect = useCallback((id, index, withRange) => {
     setSelectedIds(current => {
@@ -540,7 +543,7 @@ export default function RequestsTable({
       scrollRowIntoView(next);
     } else if (event.key === 'Enter' && focusedIndex >= 0) {
       event.preventDefault();
-      onOpenRequest(filteredRequests[focusedIndex]);
+      openInOrder(filteredRequests[focusedIndex]);
     } else if (event.key === ' ' && focusedIndex >= 0) {
       event.preventDefault();
       toggleSelect(filteredRequests[focusedIndex].id, focusedIndex, event.shiftKey);
@@ -793,7 +796,7 @@ export default function RequestsTable({
                     isFocused={focusedIndex === index}
                     isRefreshing={refreshingIds.has(request.id)}
                     onToggleSelect={toggleSelect}
-                    onOpen={onOpenRequest}
+                    onOpen={openInOrder}
                     onUpdate={handleUpdate}
                     onDelete={handleDelete}
                     onRefresh={handleRefresh}

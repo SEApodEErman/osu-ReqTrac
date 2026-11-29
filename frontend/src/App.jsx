@@ -41,6 +41,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('overview');
   const [settingsSection, setSettingsSection] = useState(null);
   const [openRequestId, setOpenRequestId] = useState(null);
+  const [drawerOrder, setDrawerOrder] = useState(null);
   const [addDialog, setAddDialog] = useState(null);
   const [importDialog, setImportDialog] = useState(null);
   const [isSetupOpen, setIsSetupOpen] = useState(false);
@@ -182,11 +183,19 @@ export default function App() {
     navigate(key === 'all' ? 'requests-all' : `requests-${key}`);
   }, [navigate, updateViewState]);
 
-  const openRequest = useCallback((requestOrId) => {
+  const openRequest = useCallback((requestOrId, order = null) => {
     setOpenRequestId(typeof requestOrId === 'object' ? requestOrId.id : Number(requestOrId));
+    setDrawerOrder(order);
   }, []);
 
   const drawerRequest = openRequestId ? requests.find(request => request.id === openRequestId) : null;
+  const drawerNeighbors = useMemo(() => {
+    if (!drawerOrder) return null;
+    const available = new Set(requests.map(request => request.id));
+    const ordered = drawerOrder.filter(id => available.has(id));
+    const index = ordered.indexOf(openRequestId);
+    return index < 0 ? null : { previous: ordered[index - 1], next: ordered[index + 1] };
+  }, [drawerOrder, openRequestId, requests]);
   useEffect(() => {
     if (openRequestId && data.requestsLoaded && !drawerRequest && !allRequests.some(request => request.id === openRequestId)) {
       setOpenRequestId(null);
@@ -459,6 +468,8 @@ export default function App() {
           today={today}
           key={drawerRequest.id}
           request={drawerRequest}
+          neighbors={drawerNeighbors}
+          onNavigateRequest={setOpenRequestId}
           categories={categories}
           tagSuggestions={tags}
           connectedAccount={connectedAccount}

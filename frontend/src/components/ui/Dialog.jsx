@@ -13,6 +13,7 @@ export function isAnyDialogOpen() {
 
 export default function Dialog({
   onClose,
+  onKeyDown,
   title,
   description,
   size = 'md',
@@ -91,6 +92,7 @@ export default function Dialog({
       }}
     >
       <section
+        onKeyDown={onKeyDown}
         ref={dialogRef}
         className={`dialog dialog-${size}${isDrawer ? ' drawer' : ''} ${className}`}
         role="dialog"

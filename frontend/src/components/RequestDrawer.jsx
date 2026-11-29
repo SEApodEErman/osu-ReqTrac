@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   Link2,
@@ -170,6 +172,8 @@ function MoreMenu({ onChangeMapset, onDelete, canChangeMapset }) {
 export default function RequestDrawer({
   today,
   request,
+  neighbors,
+  onNavigateRequest,
   categories: categoryDefinitions,
   tagSuggestions,
   connectedAccount,
@@ -193,6 +197,10 @@ export default function RequestDrawer({
   const isDirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(baseline), [baseline, form]);
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
+  const formRef = useRef(form);
+  formRef.current = form;
+  const savingRef = useRef(false);
+  const navigatingRef = useRef(false);
 
   // Pick up outside changes (inline edits, syncs) while there are no local edits.
   useEffect(() => {
@@ -272,11 +280,13 @@ export default function RequestDrawer({
   };
 
   const save = async () => {
-    if (!isDirty || isSaving) return true;
+    if (savingRef.current || busyAction) return false;
+    if (!isDirtyRef.current) return true;
     if (!form.categories.some(category => category.checked)) {
       onNotify('Keep at least one category on the request.', 'warning');
       return false;
     }
+    savingRef.current = true;
     setIsSaving(true);
     try {
       const ok = await actions.updateRequest(request.id, buildPatch());
@@ -286,21 +296,36 @@ export default function RequestDrawer({
       }
       return ok;
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
 
-  const requestClose = async () => {
-    if (isDirty) {
-      const discard = await onRequestConfirmation({
-        title: 'Discard unsaved changes?',
-        message: 'You changed this request but haven’t saved. Closing now throws those changes away.',
-        confirmLabel: 'Discard changes',
-        cancelLabel: 'Keep editing',
-      });
-      if (!discard) return;
+  const confirmDiscard = () => !isDirtyRef.current || onRequestConfirmation({
+    title: 'Discard unsaved changes?',
+    message: 'You changed this request and haven’t saved it.',
+    confirmLabel: 'Discard changes',
+    cancelLabel: 'Keep editing',
+  });
+
+  const leaveRequest = async (leave, saveFirst = false) => {
+    if (savingRef.current || navigatingRef.current || busyAction) return;
+    navigatingRef.current = true;
+    try {
+      const submittedForm = formRef.current;
+      if (saveFirst) {
+        if (await save() && formRef.current === submittedForm) leave();
+      } else if (await confirmDiscard()) {
+        leave();
+      }
+    } finally {
+      navigatingRef.current = false;
     }
-    onClose();
+  };
+
+  const requestClose = () => leaveRequest(onClose);
+  const moveRequest = (id, saveFirst = false) => {
+    if (id) void leaveRequest(() => onNavigateRequest(id), saveFirst);
   };
 
   const runAction = async (name, task) => {
@@ -364,6 +389,10 @@ export default function RequestDrawer({
     <div className="drawer-hero">
       <div className="drawer-hero-cover" style={coverBackground(request.local_cover_path)} />
       <div className="drawer-hero-actions">
+        {neighbors && <>
+          <button type="button" className="btn btn-icon btn-sm" onClick={() => moveRequest(neighbors.previous)} disabled={!neighbors.previous || isSaving || Boolean(busyAction)} title="Previous request (Alt+Up)" aria-label="Previous request"><ChevronLeft size={16} /></button>
+          <button type="button" className="btn btn-icon btn-sm" onClick={() => moveRequest(neighbors.next)} disabled={!neighbors.next || isSaving || Boolean(busyAction)} title="Next request (Alt+Down)" aria-label="Next request"><ChevronRight size={16} /></button>
+        </>}
         {request.beatmapset_id && (
           <>
             <button type="button" className="btn btn-icon btn-sm" onClick={() => openExternal(beatmapsetUrl(request.beatmapset_id))} title="Open on osu!" aria-label="Open on osu!"><ExternalLink size={15} /></button>
@@ -398,6 +427,19 @@ export default function RequestDrawer({
       variant="drawer"
       size="drawer"
       onClose={requestClose}
+      onKeyDown={event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          void save();
+        }
+        if (!event.altKey || !neighbors || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        const id = event.key === 'ArrowUp' ? neighbors.previous : event.key === 'ArrowDown' ? neighbors.next : null;
+        if (id) {
+          event.preventDefault();
+          event.stopPropagation();
+          moveRequest(id);
+        }
+      }}
       header={header}
       closeOnBackdrop
       footer={(
@@ -406,6 +448,7 @@ export default function RequestDrawer({
             {isDirty ? <span className="unsaved-indicator">Unsaved changes</span> : `Added ${formatDateTime(request.added_date, 'without a date')}`}
           </span>
           {isDirty && <button type="button" className="btn btn-ghost" onClick={() => setForm(baseline)} disabled={isSaving}>Discard</button>}
+          {neighbors?.next && <button type="button" className="btn btn-secondary" onClick={() => moveRequest(neighbors.next, true)} disabled={!isDirty || isSaving || Boolean(busyAction)}>Save &amp; Next</button>}
           <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={!isDirty || isSaving}>
             {isSaving ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
             {isSaving ? 'Saving…' : 'Save'}
@@ -414,15 +457,7 @@ export default function RequestDrawer({
         </>
       )}
     >
-      <div
-        onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-            event.preventDefault();
-            void save();
-          }
-        }}
-        style={{ display: 'contents' }}
-      >
+      <div style={{ display: 'contents' }}>
         <div className="tabs" role="tablist" style={{ margin: '0 calc(var(--space-5) * -1)' }}>
           {[['details', 'Details'], ['beatmap', request.is_osu_link ? `Difficulties${difficulties?.length ? ` (${difficulties.length})` : ''}` : 'Beatmap'], ['history', 'History']].map(([key, label]) => (
             <button key={key} type="button" role="tab" className="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
