@@ -15,8 +15,8 @@
         } catch {
           // Storage can be unavailable; fall back to the system theme.
         }
-        const systemTheme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        document.documentElement.dataset.theme = preference === 'system' ? systemTheme : preference;
+        const prefersLight = window.matchMedia(__SYSTEM_THEME_QUERY__).matches;
+        document.documentElement.dataset.theme = __RESOLVE_THEME__(preference, prefersLight);
       })();
     </script>
     <title>osu!ReqTrac</title>

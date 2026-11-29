@@ -54,11 +54,11 @@ test('corsOriginCallback reflects loopback origins and drops the rest', async ()
   }));
 });
 
-function runGuard({ method = 'GET', headers = {} }) {
+function runGuard({ method = 'GET', path = '/', headers = {} }) {
   const normalized = Object.fromEntries(
     Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])
   );
-  const req = { method, get: (name) => normalized[name.toLowerCase()] };
+  const req = { method, path, get: (name) => normalized[name.toLowerCase()] };
   let statusCode = null;
   let body = null;
   let nexted = false;
@@ -111,18 +111,31 @@ test('guard rejects DNS-rebinding hosts', () => {
   assert.equal(result.nexted, false);
 });
 
-test('guard allows top-level cross-site navigations (OAuth callbacks)', () => {
-  const result = runGuard({
-    method: 'GET',
-    headers: {
-      host: 'localhost:3001',
-      'sec-fetch-site': 'cross-site',
-      'sec-fetch-mode': 'navigate',
-      'sec-fetch-dest': 'document',
-    },
-  });
-  assert.equal(result.nexted, true);
-  assert.equal(result.statusCode, null);
+test('guard limits cross-site navigation to the OAuth callback', () => {
+  const headers = {
+    host: 'localhost:3001',
+    'sec-fetch-site': 'cross-site',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-dest': 'document',
+  };
+  const callback = '/api/google/callback';
+  const allowed = runGuard({ path: callback, headers });
+  assert.equal(allowed.nexted, true);
+  assert.equal(allowed.statusCode, null);
+
+  for (const request of [
+    { path: '/api/migration/export' },
+    { path: '/api/migration/export', method: 'HEAD' },
+    { path: '/api/google/status' },
+    { path: '/api/settings/oauth-callback' },
+    { path: `${callback}/extra` },
+    { path: callback, method: 'POST' },
+    { path: callback, method: 'HEAD' },
+  ]) {
+    const result = runGuard({ ...request, headers });
+    assert.equal(result.nexted, false, JSON.stringify(request));
+    assert.equal(result.statusCode, 403);
+  }
 });
 
 test('guard allows same-origin and loopback app traffic', () => {
@@ -131,6 +144,7 @@ test('guard allows same-origin and loopback app traffic', () => {
     { method: 'POST', headers: { host: '127.0.0.1:53211', origin: 'http://127.0.0.1:53211' } },
     { method: 'POST', headers: { host: 'localhost:3001', origin: 'http://localhost:3000' } },
     { method: 'GET', headers: { host: 'localhost:3001', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' } },
+    { path: '/api/migration/export', headers: { host: 'localhost:3001', 'sec-fetch-site': 'same-origin' } },
   ]) {
     const result = runGuard(req);
     assert.equal(result.nexted, true, JSON.stringify(req));

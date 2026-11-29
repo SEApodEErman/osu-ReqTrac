@@ -40,11 +40,9 @@ The frontend has no lint or typecheck script. Its utility tests do not render co
 
 The backend loads **`backend/.env`**, not the root `.env`. A normal dev run does not require a custom environment file.
 
-Supported overrides include `PORT`, `FRONTEND_URL`, `OSU_REDIRECT_URI`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`. The default Vite proxy assumes backend port 3001.
+Supported overrides include `PORT`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`. The default Vite proxy assumes backend port 3001.
 
-osu! Client ID and Client Secret are saved through the app into SQLite. Despite the entries in `backend/.env.example`, `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET` are not read from the environment.
-
-The standard osu! setup uses public-data access and a username lookup. A separate backend OAuth authorization flow uses `OSU_REDIRECT_URI`, defaulting to `http://localhost:3001/api/settings/oauth-callback`; register the matching callback if developing that flow.
+Configure your osu! Client ID and Client Secret in the app to save them in SQLite. ReqTrac uses these credentials for public-data access and a username lookup to identify your account.
 
 [Google Sheets](https://github.com/SEApodEErman/osu-ReqTrac/wiki/Google-Sheets) documents the developer OAuth configuration. Never commit `backend/.env`, `backend/google-oauth.json`, tokens, or local databases.
 

@@ -1,9 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const { getDatabase, coversDir, BUILTIN_CATEGORIES } = require('../db');
-const { getCredentials, fetchBeatmapset, fetchUser, clearAccessToken, verifyCredentials } = require('../osuApi');
+const { getCredentials, fetchUser, clearAccessToken, verifyCredentials } = require('../osuApi');
 const { parseOsuUserLink } = require('../utils/requestUtils');
-const { consumeState, issueState } = require('../utils/oauthState');
 const { acquireBackupLock } = require('../utils/backupLock');
 const { waitForBackgroundTasks } = require('../utils/backgroundTasks');
 const { pauseMetadataSyncWorker, initializeMetadataSyncWorker } = require('../services/beatmapMetadataSync');
@@ -69,11 +68,6 @@ async function saveConnectedUser(db, identity) {
   return { connected: true, verified: true, username: userData.username };
 }
 
-// Get redirect URI from environment or use default
-function getRedirectUri() {
-  return process.env.OSU_REDIRECT_URI || 'http://localhost:3001/api/settings/oauth-callback';
-}
-
 // GET /api/settings - retrieve credentials state and connected account
 router.get('/', async (req, res, next) => {
   try {
@@ -97,7 +91,6 @@ router.get('/', async (req, res, next) => {
         id: userIdRow ? parseInt(userIdRow.value, 10) : null
       } : null,
       oauthConfigured: isConfigured,
-      redirectUri: getRedirectUri(),
       preferences: await readPreferences(db)
     });
   } catch (error) {
@@ -290,155 +283,6 @@ router.post('/delete-all-data', async (req, res, next) => {
     next(error);
   } finally {
     releaseBackupLock?.();
-  }
-});
-
-// GET /api/settings/oauth-url - generate OAuth URL for user authentication
-router.get('/oauth-url', async (req, res, next) => {
-  try {
-    const { client_id } = await getCredentials();
-    if (!client_id) {
-      return res.status(400).json({ error: 'osu! Client ID not configured.' });
-    }
-
-    const redirectUri = getRedirectUri();
-    const state = issueState();
-    const oauthUrl = `https://osu.ppy.sh/oauth/authorize?client_id=${client_id}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify&state=${state}`;
-
-    res.json({ url: oauthUrl });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// GET /api/settings/oauth-callback - handle callback from osu! OAuth redirect
-router.get('/oauth-callback', async (req, res, next) => {
-  const { code, state, error: oauthError, error_description: oauthErrorDesc } = req.query;
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-
-  // Reject callbacks that do not correspond to an authorization this app
-  // started (login-CSRF protection). osu! echoes the state back on both
-  // success and error redirects, so legitimate flows always carry it.
-  if (!consumeState(state)) {
-    return res.redirect(`${frontendUrl}/settings?oauth_error=invalid_state&error_desc=${encodeURIComponent('The OAuth state parameter is missing, expired, or already used. Start the connection again from osu!ReqTrac.')}`);
-  }
-
-  // Handle OAuth errors from osu! (e.g., user denied access)
-  if (oauthError) {
-    console.error('OAuth error from osu!:', oauthError, oauthErrorDesc);
-    return res.redirect(`${frontendUrl}/settings?oauth_error=${encodeURIComponent(oauthError)}&error_desc=${encodeURIComponent(oauthErrorDesc || '')}`);
-  }
-
-  if (!code) {
-    return res.status(400).send('Authorization code missing.');
-  }
-
-  try {
-    const { client_id, client_secret } = await getCredentials();
-    
-    if (!client_id || !client_secret) {
-      return res.status(500).send('osu! API credentials not configured on server.');
-    }
-
-    const redirectUri = getRedirectUri();
-
-    // Exchange code for token
-    const tokenRes = await fetch('https://osu.ppy.sh/oauth/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        client_id: parseInt(client_id, 10),
-        client_secret: client_secret,
-        code,
-        grant_type: 'authorization_code',
-        redirect_uri: redirectUri
-      })
-    });
-
-    const tokenData = await tokenRes.json();
-
-    if (!tokenRes.ok) {
-      console.error('Token exchange failed:', tokenData);
-      const errorMsg = tokenData.error_description || tokenData.message || JSON.stringify(tokenData);
-      return res.redirect(`${frontendUrl}/settings?oauth_error=token_exchange&error_desc=${encodeURIComponent(errorMsg)}`);
-    }
-
-    const userAccessToken = tokenData.access_token;
-
-    // Fetch user details
-    const userRes = await fetch('https://osu.ppy.sh/api/v2/me', {
-      headers: {
-        'Authorization': `Bearer ${userAccessToken}`,
-        'Accept': 'application/json'
-      }
-    });
-
-    if (!userRes.ok) {
-      const errText = await userRes.text();
-      console.error('Failed to fetch user profile:', errText);
-      return res.redirect(`${frontendUrl}/settings?oauth_error=user_fetch&error_desc=${encodeURIComponent(errText)}`);
-    }
-
-    const userData = await userRes.json();
-    
-    // Save to settings
-    const db = await getDatabase();
-    await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', 'connected_username', userData.username);
-    await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', 'connected_avatar', userData.avatar_url);
-    await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', 'connected_user_id', userData.id.toString());
-
-    // Redirect user back to frontend dashboard
-    res.redirect(process.env.FRONTEND_URL || 'http://localhost:3000');
-  } catch (error) {
-    console.error('OAuth Callback Error:', error);
-    res.redirect(`${frontendUrl}/settings?oauth_error=server_error&error_desc=${encodeURIComponent(error.message)}`);
-  }
-});
-
-// GET /api/settings/oauth-validate - validate OAuth configuration
-router.get('/oauth-validate', async (req, res, next) => {
-  try {
-    const { client_id, client_secret } = await getCredentials();
-    const redirectUri = getRedirectUri();
-
-    const issues = [];
-    
-    if (!client_id) {
-      issues.push('Client ID is not configured');
-    } else if (!/^\d+$/.test(client_id)) {
-      issues.push('Client ID must be a numeric value');
-    }
-    
-    if (!client_secret) {
-      issues.push('Client Secret is not configured');
-    }
-
-    // Validate redirect URI format
-    try {
-      new URL(redirectUri);
-    } catch {
-      issues.push('Invalid redirect URI format');
-    }
-
-    // Check if redirect URI uses HTTPS for production
-    if (redirectUri.startsWith('https://') && !redirectUri.includes('localhost')) {
-      // Good - production should use HTTPS
-    } else if (redirectUri.startsWith('http://') && !redirectUri.includes('localhost')) {
-      issues.push('Production redirect URI should use HTTPS');
-    }
-
-    res.json({
-      valid: issues.length === 0,
-      issues,
-      redirectUri,
-      clientIdConfigured: !!client_id,
-      clientSecretConfigured: !!client_secret
-    });
-  } catch (error) {
-    next(error);
   }
 });
 

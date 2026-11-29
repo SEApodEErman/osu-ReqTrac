@@ -18,7 +18,7 @@ The standard setup uses your own OAuth application to read public beatmap and pr
 4. Paste the **Client ID** and **Client Secret** into the first-run setup or **Settings → osu! connection**. ReqTrac checks them with osu! before saving.
 5. Optionally enter your osu! username, profile link, or user ID. ReqTrac uses it to identify your guest difficulties and exclude your own account from requester rankings.
 
-You do not need an account sign-in for this standard setup. Developers working on the separate OAuth callback flow should see [Development](https://github.com/SEApodEErman/osu-ReqTrac/wiki/Development).
+Link your osu! account by entering your username, profile link, or numeric user ID in ReqTrac.
 
 ## Add your first request
 

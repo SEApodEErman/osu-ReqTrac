@@ -28,7 +28,9 @@ import {
 import Avatar from './ui/Avatar';
 import { api } from '../api/client';
 import { formatDateTime } from '../utils/dates';
+import { downloadBlob } from '../utils/download';
 import { openExternal } from '../utils/osuLinks';
+import { resolveTheme, SYSTEM_THEME_QUERY } from '../utils/theme';
 import { OsuAppInstructions, testAndSaveCredentials } from './SetupDialog';
 
 // Injected at build time from the ROOT package.json version (single source of
@@ -93,9 +95,8 @@ function OsuConnection({ settings, onSettingsChanged, onNotify, onRequestConfirm
 
   const testConnection = async () => {
     setBusy('test');
-    window.dispatchEvent(new Event('reqtrac:api-activity'));
     try {
-      const result = await api.post('/api/settings/test-credentials', {});
+      const result = await api.post('/api/settings/test-credentials', {}, { osuActivity: true });
       setTestResult({ ok: true, at: Date.now(), message: 'osu! accepted your saved credentials.' });
       return result;
     } catch (error) {
@@ -129,7 +130,7 @@ function OsuConnection({ settings, onSettingsChanged, onNotify, onRequestConfirm
     if (!identity.trim()) return;
     setBusy('identity');
     try {
-      await api.post('/api/settings', { user: identity.trim() });
+      await api.post('/api/settings', { user: identity.trim() }, { osuActivity: true });
       setIdentity('');
       const next = await onSettingsChanged();
       onNotify(`This computer now knows you as ${next?.connectedAccount?.username || 'your account'}.`, 'success', { duration: 3000 });
@@ -389,7 +390,7 @@ function GoogleSheets({ theme, onNotify, onRequestConfirmation }) {
   const sync = async () => {
     setBusy(true);
     try {
-      const resolvedTheme = theme === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme;
+      const resolvedTheme = resolveTheme(theme, window.matchMedia(SYSTEM_THEME_QUERY).matches);
       const data = await api.post('/api/google/sync', { theme: resolvedTheme }, { timeoutMs: 120000 });
       setStatus(current => ({ ...current, connected: true, sheetUrl: data.url, syncedAt: data.syncedAt }));
       onNotify('Your public sheet is up to date.', 'success');
@@ -502,10 +503,9 @@ function DataSection({ actions, isDateRefreshRunning, onOpenImport, onDataReplac
   const retryFailed = async () => {
     setBusy('retry');
     try {
-      const data = await api.post('/api/beatmaps/sync/retry');
+      const data = await api.post('/api/beatmaps/sync/retry', undefined, { osuActivity: true });
       onNotify(data?.message || 'Retrying failed syncs.', 'success');
       setFailures(null);
-      window.dispatchEvent(new Event('reqtrac:api-activity'));
       await loadSyncStatus();
     } catch (error) {
       onNotify(error.message, 'error');
@@ -523,6 +523,19 @@ function DataSection({ actions, isDateRefreshRunning, onOpenImport, onDataReplac
       setFailures(await api.get('/api/beatmaps/sync/failed'));
     } catch (error) {
       onNotify(error.message, 'error');
+    }
+  };
+
+  const exportBackup = async () => {
+    if (busy) return;
+    setBusy('export');
+    try {
+      const backup = await api.get('/api/migration/export', { responseType: 'blob', timeoutMs: 600000 });
+      downloadBlob('backup.json', backup);
+    } catch (error) {
+      onNotify(`Couldn’t export the backup: ${error.message}`, 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -558,11 +571,13 @@ function DataSection({ actions, isDateRefreshRunning, onOpenImport, onDataReplac
         title="Back up"
         description="Saves every request, category, tag, history entry, and setting to one backup.json file. It includes your osu! and Google credentials, so keep it private like a password."
       >
-        <a className="btn btn-secondary" href="/api/migration/export" download="backup.json"><Download size={14} />Export backup</a>
+        <button type="button" className="btn btn-secondary" onClick={() => void exportBackup()} disabled={Boolean(busy)} aria-busy={busy === 'export'}>
+          {busy === 'export' ? <Loader2 size={14} className="spin" /> : <Download size={14} />}{busy === 'export' ? 'Preparing backup…' : 'Export backup'}
+        </button>
       </Row>
       <Row title="Restore" description="Replaces everything in the app with a backup.json. Covers aren’t stored in backups; they download again after restoring.">
         <input ref={fileInputRef} type="file" accept=".json,application/json" hidden onChange={event => void restore(event.target.files?.[0])} />
-        <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={busy === 'restore'}>
+        <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={Boolean(busy)}>
           {busy === 'restore' ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}{busy === 'restore' ? 'Restoring…' : 'Restore backup…'}
         </button>
       </Row>
@@ -575,7 +590,7 @@ function DataSection({ actions, isDateRefreshRunning, onOpenImport, onDataReplac
         {syncStatus?.Failed > 0 && (
           <>
             <button type="button" className="btn btn-ghost" onClick={showFailures}>{failures ? 'Hide details' : 'See what failed'}</button>
-            <button type="button" className="btn btn-secondary" onClick={retryFailed} disabled={busy === 'retry'}>
+            <button type="button" className="btn btn-secondary" onClick={retryFailed} disabled={Boolean(busy)}>
               {busy === 'retry' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}Retry failed
             </button>
           </>

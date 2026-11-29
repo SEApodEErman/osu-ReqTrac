@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, Minus, PanelLeft, Square, X } from 'lucide-react';
 import appIcon from '../assets/app-icon.svg';
 import { usePopover } from './ui/usePopover';
+import { api, OSU_API_ACTIVITY_EVENT } from '../api/client';
 
 const BUSY_POLL_MS = 1000;
 const IDLE_POLL_MS = 4000;
@@ -21,18 +22,20 @@ function useOsuApiStatus() {
   const [status, setStatus] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     let timer = null;
     let lastText = '';
+    let polling = false;
+    let pollRequested = false;
     const poll = async () => {
+      polling = true;
       let busy = false;
       try {
-        const response = await fetch('/api/osu/status');
-        if (response.ok) {
-          const text = await response.text();
-          const next = JSON.parse(text);
+        const next = await api.get('/api/osu/status', { signal: controller.signal });
+        if (next) {
+          const text = JSON.stringify(next);
           busy = (next.pendingRequests || 0) + (next.queuedRequests || 0) > 0 || next.rateLimitedSeconds > 0;
-          if (text !== lastText && !cancelled) {
+          if (text !== lastText && !controller.signal.aborted) {
             lastText = text;
             setStatus(next);
           }
@@ -40,21 +43,30 @@ function useOsuApiStatus() {
       } catch {
         // The indicator simply keeps its last state while the server restarts.
       } finally {
-        if (!cancelled) timer = window.setTimeout(poll, busy ? BUSY_POLL_MS : IDLE_POLL_MS);
+        polling = false;
+        if (!controller.signal.aborted) {
+          const delay = pollRequested ? 0 : (busy ? BUSY_POLL_MS : IDLE_POLL_MS);
+          pollRequested = false;
+          timer = window.setTimeout(poll, delay);
+        }
       }
     };
     void poll();
     const pollNow = () => {
+      if (polling) {
+        pollRequested = true;
+        return;
+      }
       window.clearTimeout(timer);
       void poll();
     };
     window.addEventListener('focus', pollNow);
-    window.addEventListener('reqtrac:api-activity', pollNow);
+    window.addEventListener(OSU_API_ACTIVITY_EVENT, pollNow);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
       window.removeEventListener('focus', pollNow);
-      window.removeEventListener('reqtrac:api-activity', pollNow);
+      window.removeEventListener(OSU_API_ACTIVITY_EVENT, pollNow);
     };
   }, []);
 

@@ -10,14 +10,15 @@ const OAUTH_SETTINGS_URL = 'https://osu.ppy.sh/home/account/edit#oauth';
 // Shared by first-run setup and Settings: verify the credentials with osu!,
 // then save them.
 export async function testAndSaveCredentials(clientId, clientSecret) {
+  const credentials = { client_id: clientId.trim(), client_secret: clientSecret.trim() };
   try {
-    const result = await api.post('/api/settings/test-credentials', { client_id: clientId.trim(), client_secret: clientSecret.trim() });
+    const result = await api.post('/api/settings/test-credentials', credentials, { osuActivity: true });
     if (!result?.ok) return { ok: false, error: result?.error || 'osu! did not accept these credentials.' };
   } catch (error) {
     return { ok: false, error: error.data?.error || error.message };
   }
   try {
-    await api.post('/api/settings', { client_id: clientId.trim(), client_secret: clientSecret.trim() });
+    await api.post('/api/settings', credentials, { osuActivity: true });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error.message };
@@ -51,7 +52,6 @@ export default function SetupDialog({ isConfigured, connectedAccount, onFinished
     if (!clientId.trim() || !clientSecret.trim() || isBusy) return;
     setIsBusy(true);
     setError('');
-    window.dispatchEvent(new Event('reqtrac:api-activity'));
     const result = await testAndSaveCredentials(clientId, clientSecret);
     setIsBusy(false);
     if (!result.ok) {
@@ -68,7 +68,7 @@ export default function SetupDialog({ isConfigured, connectedAccount, onFinished
     setIsBusy(true);
     setError('');
     try {
-      await api.post('/api/settings', { user: identity.trim() });
+      await api.post('/api/settings', { user: identity.trim() }, { osuActivity: true });
       const settings = await onSettingsChanged();
       setAccount(settings?.connectedAccount || null);
     } catch (requestError) {

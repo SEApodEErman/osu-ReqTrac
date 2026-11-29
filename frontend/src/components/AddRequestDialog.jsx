@@ -1,15 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, ChevronRight, Link2, Loader2, Plus, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, ChevronDown, ChevronRight, Link2, Loader2, Plus } from 'lucide-react';
+import ManualGuestDifficultyEditor from './ManualGuestDifficultyEditor';
 import Dialog from './ui/Dialog';
 import TagInput from './TagInput';
 import { StarBadge } from './ui/Badges';
 import { api } from '../api/client';
 import { beatmapsetIdFromLink, isOsuBeatmapLink } from '../utils/osuLinks';
 import { todayInputValue } from '../utils/dates';
-import { GAMEMODES, PRIORITIES, formatMapStatus, priorityClass } from '../utils/requestConstants';
+import { PRIORITIES, formatMapStatus, priorityClass } from '../utils/requestConstants';
 import {
   addUploadedGuestDifficulty,
-  createManualGuestDifficulty,
   findConnectedUserDifficulties,
   isDifficultySelected,
   isUploadedGuestDifficulty,
@@ -58,12 +58,11 @@ export default function AddRequestDialog({
   onNotify,
 }) {
   const [link, setLink] = useState(initialLink);
-  const [lookup, setLookup] = useState({ state: 'idle', data: null, error: '' });
+  const [lookupResult, setLookupResult] = useState(null);
   const [selectedCategories, setSelectedCategories] = useState(() => initialCategorySelection(categories, lastCategories, defaultCategoryId));
   const [otherText, setOtherText] = useState('');
   const [manual, setManual] = useState({ artist: '', title: '', creator: '', difficulty: '' });
-  const [requester, setRequester] = useState('');
-  const [requesterTouched, setRequesterTouched] = useState(false);
+  const [requesterOverride, setRequesterOverride] = useState(null);
   const [status, setStatus] = useState('Accepted');
   const [priority, setPriority] = useState('Low');
   const [deadline, setDeadline] = useState('');
@@ -76,42 +75,47 @@ export default function AddRequestDialog({
   const [duplicate, setDuplicate] = useState(null);
   const [formError, setFormError] = useState('');
   const linkRef = useRef(null);
+  const submittingRef = useRef(false);
+  const accountRef = useRef(connectedAccount);
+  accountRef.current = connectedAccount;
 
   const trimmedLink = link.trim();
   const isOsuLink = isOsuBeatmapLink(trimmedLink);
+  const currentLookup = isOsuLink && isConfigured && lookupResult?.link === trimmedLink ? lookupResult : null;
+  const lookupState = currentLookup?.state || (isOsuLink ? (isConfigured ? 'loading' : 'unconfigured') : 'idle');
+  const beatmap = currentLookup?.data;
+  const requester = requesterOverride ?? (beatmap?.creatorUsername || beatmap?.creator || '');
+  const submitBlocked = isSubmitting || lookupState === 'loading';
   const guestCategory = categories.find(category => category.system_key === 'guest_difficulties');
   const othersCategory = categories.find(category => category.system_key === 'others');
   const wantsGuestDifficulties = Boolean(guestCategory && selectedCategories[guestCategory.id]);
-  const difficulties = useMemo(() => lookup.data?.difficulties || [], [lookup.data]);
+  const difficulties = beatmap?.difficulties || [];
 
   useEffect(() => {
-    if (!isOsuLink) {
-      setLookup({ state: 'idle', data: null, error: '' });
+    if (!isOsuLink || !isConfigured) {
+      setLookupResult(null);
       setGuestDifficulties(rows => rows.filter(row => !isUploadedGuestDifficulty(row)));
       return undefined;
     }
-    if (!isConfigured) {
-      setLookup({ state: 'unconfigured', data: null, error: '' });
-      return undefined;
-    }
     const controller = new AbortController();
-    setLookup(current => ({ state: 'loading', data: current.data, error: '' }));
     const timer = window.setTimeout(async () => {
-      window.dispatchEvent(new Event('reqtrac:api-activity'));
       try {
-        const data = await api.get(`/api/requests/beatmap-info?link=${encodeURIComponent(trimmedLink)}`, { signal: controller.signal });
-        setLookup({ state: 'ready', data, error: '' });
-        if (!requesterTouched) setRequester(data.creatorUsername || data.creator || '');
-        const owned = findConnectedUserDifficulties(data.difficulties || [], connectedAccount);
+        const data = await api.get(`/api/requests/beatmap-info?link=${encodeURIComponent(trimmedLink)}`, {
+          signal: controller.signal,
+          osuActivity: true,
+        });
+        if (controller.signal.aborted) return;
+        setLookupResult({ link: trimmedLink, state: 'ready', data });
+        const owned = findConnectedUserDifficulties(data.difficulties || [], accountRef.current);
         setGuestDifficulties(rows => owned.reduce(
           (current, difficulty) => addUploadedGuestDifficulty(current, difficulty),
           rows.filter(row => !isUploadedGuestDifficulty(row)),
         ));
       } catch (error) {
         if (controller.signal.aborted) return;
-        setLookup({
+        setLookupResult({
+          link: trimmedLink,
           state: error.status === 404 ? 'missing' : 'error',
-          data: null,
           error: error.status === 404
             ? 'osu! has no beatmap at this link. It may have been deleted — check the link.'
             : `Couldn’t look this map up (${error.message}). You can still add it; details will sync later.`,
@@ -122,9 +126,18 @@ export default function AddRequestDialog({
       controller.abort();
       window.clearTimeout(timer);
     };
-    // requesterTouched/connectedAccount are read at lookup time on purpose.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isConfigured, isOsuLink, trimmedLink]);
+
+  const changeLink = (value) => {
+    if (submittingRef.current) return;
+    setLink(value);
+    if (value.trim() !== trimmedLink) {
+      setLookupResult(null);
+      setGuestDifficulties(rows => rows.filter(row => !isUploadedGuestDifficulty(row)));
+      setDuplicate(null);
+      setFormError('');
+    }
+  };
 
   const toggleCategory = (id) => setSelectedCategories(current => ({ ...current, [id]: !current[id] }));
 
@@ -139,6 +152,7 @@ export default function AddRequestDialog({
 
   const buildPayload = (force = false) => {
     const categoryPayload = buildCategoryPayload();
+    const uploadedIds = new Set(difficulties.map(difficulty => Number(difficulty.id)));
     const payload = {
       categories: categoryPayload,
       request_status: status,
@@ -147,7 +161,9 @@ export default function AddRequestDialog({
       notes: notes.trim() || null,
       tags,
       guest_difficulties: wantsGuestDifficulties
-        ? guestDifficulties.filter(row => isUploadedGuestDifficulty(row) || String(row.difficulty_name || '').trim() || String(row.target_sr || '').trim())
+        ? guestDifficulties.filter(row => (isUploadedGuestDifficulty(row)
+          ? uploadedIds.has(Number(row.beatmap_id))
+          : String(row.difficulty_name || '').trim() || String(row.target_sr ?? '').trim()))
         : [],
       ...(force ? { force: true } : {}),
     };
@@ -167,10 +183,9 @@ export default function AddRequestDialog({
 
   const resetForAnother = () => {
     setLink('');
-    setLookup({ state: 'idle', data: null, error: '' });
+    setLookupResult(null);
     setManual({ artist: '', title: '', creator: '', difficulty: '' });
-    setRequester('');
-    setRequesterTouched(false);
+    setRequesterOverride(null);
     setDeadline('');
     setTags([]);
     setNotes('');
@@ -188,14 +203,14 @@ export default function AddRequestDialog({
   };
 
   const submit = async (force = false) => {
-    if (isSubmitting) return;
+    if (submitBlocked || submittingRef.current) return;
     setFormError('');
     if (!buildCategoryPayload().length) {
       setFormError('Pick at least one category so you know what was requested.');
       return;
     }
-    if (isOsuLink && lookup.state === 'missing') {
-      setFormError(lookup.error);
+    if (lookupState === 'missing') {
+      setFormError(currentLookup.error);
       return;
     }
     if (!isOsuLink && (!manual.artist.trim() || !manual.title.trim() || !manual.creator.trim())) {
@@ -203,28 +218,33 @@ export default function AddRequestDialog({
       setShowDetails(true);
       return;
     }
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await onCreate(buildPayload(force));
       if (result.ok) {
-        finish(lookup.data?.title || manual.title.trim() || 'request', result.requestId);
+        finish(beatmap?.title || manual.title.trim() || 'request', result.requestId);
       } else if (result.reason === 'duplicate') {
         setDuplicate({ requestId: result.requestId, message: result.message });
       } else {
         setFormError(result.message || 'Couldn’t add the request.');
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const addToExisting = async () => {
+    if (submitBlocked || submittingRef.current) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await onAddToExisting(duplicate.requestId, buildCategoryPayload());
-      if (result.ok) finish(lookup.data?.title || 'request', duplicate.requestId);
+      if (result.ok) finish(beatmap?.title || 'request', duplicate.requestId);
       else setFormError(result.message || 'Couldn’t update the existing request.');
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -235,8 +255,6 @@ export default function AddRequestDialog({
       : addUploadedGuestDifficulty(rows, difficulty)));
   };
 
-  const manualRows = guestDifficulties.map((row, index) => ({ row, index })).filter(({ row }) => !isUploadedGuestDifficulty(row));
-  const updateGuestRow = (index, patch) => setGuestDifficulties(rows => rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
   const starValues = difficulties.map(difficulty => Number(difficulty.stars) || 0);
 
   return (
@@ -255,7 +273,7 @@ export default function AddRequestDialog({
             Add another after this one
           </label>
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={isSubmitting || (isOsuLink && lookup.state === 'loading')}>
+          <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={submitBlocked}>
             {isSubmitting ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
             {isSubmitting ? 'Adding…' : 'Add request'}
             <span className="btn-kbd">Ctrl+Enter</span>
@@ -282,7 +300,8 @@ export default function AddRequestDialog({
               ref={linkRef}
               className="input link-input"
               value={link}
-              onChange={event => { setLink(event.target.value); setDuplicate(null); setFormError(''); }}
+              onChange={event => changeLink(event.target.value)}
+              disabled={isSubmitting}
               placeholder="https://osu.ppy.sh/beatmapsets/…"
               autoComplete="off"
               spellCheck="false"
@@ -292,30 +311,30 @@ export default function AddRequestDialog({
           {trimmedLink && !isOsuLink && <span className="field-hint">Not an osu! beatmap link — enter the details below.</span>}
         </div>
 
-        {isOsuLink && lookup.state === 'loading' && !lookup.data && (
+        {lookupState === 'loading' && (
           <div className="beatmap-preview" aria-busy="true">
             <div className="skeleton" style={{ width: 120, aspectRatio: '7 / 4' }} />
             <div><div className="skeleton" style={{ height: 14, width: '60%' }} /><div className="skeleton" style={{ height: 11, width: '40%', marginTop: 8 }} /></div>
           </div>
         )}
-        {isOsuLink && lookup.data && (
-          <div className="beatmap-preview" style={{ opacity: lookup.state === 'loading' ? 0.6 : 1 }}>
-            <img src={lookup.data.coverUrl} alt="" />
+        {beatmap && (
+          <div className="beatmap-preview">
+            <img src={beatmap.coverUrl} alt="" />
             <div style={{ minWidth: 0 }}>
-              <div className="beatmap-preview-title">{lookup.data.title}</div>
-              <div className="beatmap-preview-meta">{lookup.data.artist} · mapped by {lookup.data.creatorUsername || lookup.data.creator}</div>
+              <div className="beatmap-preview-title">{beatmap.title}</div>
+              <div className="beatmap-preview-meta">{beatmap.artist} · mapped by {beatmap.creatorUsername || beatmap.creator}</div>
               <div className="beatmap-preview-diffs">
-                {lookup.data.status && <span className={`pill map-${String(lookup.data.status).toLowerCase()}`}>{formatMapStatus(lookup.data.status)}</span>}
+                {beatmap.status && <span className={`pill map-${String(beatmap.status).toLowerCase()}`}>{formatMapStatus(beatmap.status)}</span>}
                 <span className="pill">{difficulties.length} difficult{difficulties.length === 1 ? 'y' : 'ies'}</span>
                 {starValues.length > 0 && <StarBadge stars={Math.max(...starValues)} title="Hardest difficulty" />}
               </div>
             </div>
           </div>
         )}
-        {(lookup.state === 'missing' || lookup.state === 'error') && (
-          <div className={`callout ${lookup.state === 'missing' ? 'callout-danger' : 'callout-warning'}`} role="alert"><AlertCircle size={16} /><span>{lookup.error}</span></div>
+        {(lookupState === 'missing' || lookupState === 'error') && (
+          <div className={`callout ${lookupState === 'missing' ? 'callout-danger' : 'callout-warning'}`} role="alert"><AlertCircle size={16} /><span>{currentLookup.error}</span></div>
         )}
-        {lookup.state === 'unconfigured' && (
+        {lookupState === 'unconfigured' && (
           <div className="callout callout-warning">
             <AlertCircle size={16} />
             <span>
@@ -333,9 +352,9 @@ export default function AddRequestDialog({
               <strong>You already track this beatmapset.</strong>
               <div className="muted">Add the categories you picked to the existing request, open it, or track it separately.</div>
               <div className="view-actions">
-                <button type="button" className="btn btn-primary btn-sm" onClick={addToExisting} disabled={isSubmitting}>Add categories to it</button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { onOpenRequest(duplicate.requestId); onClose(); }}>Open existing</button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void submit(true)} disabled={isSubmitting}>Track separately</button>
+                <button type="button" className="btn btn-primary btn-sm" onClick={addToExisting} disabled={submitBlocked}>Add categories to it</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { onOpenRequest(duplicate.requestId); onClose(); }} disabled={isSubmitting}>Open existing</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void submit(true)} disabled={submitBlocked}>Track separately</button>
               </div>
             </div>
           </div>
@@ -375,19 +394,7 @@ export default function AddRequestDialog({
               </>
             )}
             <span className="field-hint">{isOsuLink && difficulties.length ? 'Not uploaded yet? Add it here:' : 'Add the difficulties you’ll make:'}</span>
-            {manualRows.map(({ row, index }) => (
-              <div key={index} className="guest-diff-row">
-                <select className="input input-sm" value={row.gamemode} onChange={event => updateGuestRow(index, { gamemode: event.target.value })} aria-label="Game mode">
-                  {GAMEMODES.map(mode => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
-                </select>
-                <input className="input input-sm" placeholder="Difficulty name" value={row.difficulty_name} onChange={event => updateGuestRow(index, { difficulty_name: event.target.value })} />
-                <input className="input input-sm" type="number" min="0" step="0.01" placeholder="Target ★" value={row.target_sr} onChange={event => updateGuestRow(index, { target_sr: event.target.value })} />
-                <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setGuestDifficulties(rows => rows.filter((_, rowIndex) => rowIndex !== index))} aria-label="Remove difficulty"><X size={14} /></button>
-              </div>
-            ))}
-            <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setGuestDifficulties(rows => [...rows, createManualGuestDifficulty()])}>
-              <Plus size={13} />Add a difficulty
-            </button>
+            <ManualGuestDifficultyEditor rows={guestDifficulties} onChange={setGuestDifficulties} addLabel="Add a difficulty" />
           </div>
         )}
 
@@ -442,7 +449,7 @@ export default function AddRequestDialog({
                 id="add-request-requester"
                 className="input"
                 value={requester}
-                onChange={event => { setRequester(event.target.value); setRequesterTouched(true); }}
+                onChange={event => setRequesterOverride(event.target.value)}
                 placeholder={isOsuLink ? 'Defaults to the set’s mapper' : 'osu! username'}
               />
               <span className="field-hint">An osu! username links their profile and counts them in your top requesters.</span>

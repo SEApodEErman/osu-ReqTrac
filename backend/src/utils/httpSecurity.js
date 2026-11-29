@@ -12,8 +12,7 @@
 //
 // This middleware enforces the boundary in one place: the request must carry
 // a loopback Host, must not carry a non-loopback Origin, and cross-site
-// browser requests are only allowed to be top-level navigations (the OAuth
-// callbacks need those). Everything else is rejected before any route runs.
+// browser requests are only allowed to be top-level GETs to OAuth callbacks.
 
 const LOOPBACK_HOST_PATTERN = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
 
@@ -50,12 +49,12 @@ function localApiGuard(req, res, next) {
 
   const fetchSite = (req.get('sec-fetch-site') || '').toLowerCase();
   if (fetchSite === 'cross-site') {
-    // Top-level navigations are allowed: the OAuth provider redirects land
-    // here in the user's browser. Nothing else may cross the site boundary.
+    // The OAuth provider redirects here in the user's browser.
     const fetchMode = (req.get('sec-fetch-mode') || '').toLowerCase();
     const fetchDest = (req.get('sec-fetch-dest') || '').toLowerCase();
     const isTopLevelNavigation = fetchMode === 'navigate' && fetchDest === 'document';
-    if (!isTopLevelNavigation || !['GET', 'HEAD'].includes(req.method)) return reject();
+    const isOAuthCallback = req.path === '/api/google/callback';
+    if (!isTopLevelNavigation || req.method !== 'GET' || !isOAuthCallback) return reject();
   }
 
   return next();

@@ -8,13 +8,13 @@ import {
   Loader2,
   MessageSquare,
   MoreHorizontal,
-  Plus,
   RefreshCw,
   Replace,
   Trash2,
   X,
 } from 'lucide-react';
 import Dialog from './ui/Dialog';
+import ManualGuestDifficultyEditor from './ManualGuestDifficultyEditor';
 import TagInput from './TagInput';
 import Avatar from './ui/Avatar';
 import { coverBackground } from './ui/CoverImage';
@@ -25,7 +25,6 @@ import { countryCodeToFlag } from '../utils/countryFlag';
 import { describeDeadline, formatDateTime, toDateInputValue } from '../utils/dates';
 import { beatmapsetDiscussionUrl, beatmapsetUrl, openExternal, userProfileUrl } from '../utils/osuLinks';
 import {
-  GAMEMODES,
   PRIORITIES,
   REQUEST_STATUSES,
   REQUEST_STATUS_HINTS,
@@ -38,7 +37,6 @@ import {
 } from '../utils/requestConstants';
 import {
   addUploadedGuestDifficulty,
-  createManualGuestDifficulty,
   isDifficultySelected,
   isUploadedGuestDifficulty,
   normalizeGamemode,
@@ -225,13 +223,10 @@ export default function RequestDrawer({
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }));
   const hasGuestCategory = form.categories.some(category => category.checked && isGuestCategory(category));
   const uploadedSelections = form.guest_difficulties.filter(isUploadedGuestDifficulty);
-  const manualRows = form.guest_difficulties.map((row, index) => ({ row, index })).filter(({ row }) => !isUploadedGuestDifficulty(row));
 
   const toggleUploaded = (difficulty) => set('guest_difficulties', isDifficultySelected(form.guest_difficulties, difficulty.id)
     ? form.guest_difficulties.filter(row => Number(row.beatmap_id) !== Number(difficulty.id))
     : addUploadedGuestDifficulty(form.guest_difficulties, difficulty));
-
-  const updateGuestRow = (index, patch) => set('guest_difficulties', form.guest_difficulties.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
 
   const buildPatch = () => {
     const changed = key => JSON.stringify(form[key]) !== JSON.stringify(baseline[key]);
@@ -300,7 +295,6 @@ export default function RequestDrawer({
 
   const runAction = async (name, task) => {
     setBusyAction(name);
-    window.dispatchEvent(new Event('reqtrac:api-activity'));
     try {
       return await task();
     } finally {
@@ -492,19 +486,11 @@ export default function RequestDrawer({
                             </span>
                           </>
                         )}
-                        {manualRows.map(({ row, index: rowIndex }) => (
-                          <div key={rowIndex} className="guest-diff-row">
-                            <select className="input input-sm" value={row.gamemode || 'osu'} onChange={event => updateGuestRow(rowIndex, { gamemode: event.target.value })} aria-label="Game mode">
-                              {GAMEMODES.map(mode => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
-                            </select>
-                            <input className="input input-sm" placeholder="Difficulty name" value={row.difficulty_name || ''} onChange={event => updateGuestRow(rowIndex, { difficulty_name: event.target.value })} />
-                            <input className="input input-sm" type="number" step="0.01" min="0" placeholder="Target ★" value={row.target_sr ?? ''} onChange={event => updateGuestRow(rowIndex, { target_sr: event.target.value })} />
-                            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => set('guest_difficulties', form.guest_difficulties.filter((_, itemIndex) => itemIndex !== rowIndex))} aria-label="Remove difficulty"><X size={14} /></button>
-                          </div>
-                        ))}
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => set('guest_difficulties', [...form.guest_difficulties, createManualGuestDifficulty()])}>
-                          <Plus size={13} />Add an unuploaded difficulty
-                        </button>
+                        <ManualGuestDifficultyEditor
+                          rows={form.guest_difficulties}
+                          onChange={update => setForm(current => ({ ...current, guest_difficulties: update(current.guest_difficulties) }))}
+                          addLabel="Add an unuploaded difficulty"
+                        />
                       </div>
                     )}
                   </div>

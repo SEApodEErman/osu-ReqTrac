@@ -52,7 +52,7 @@ export default function SpreadsheetImportModal({ onClose, onBack, onImported, on
     formData.append('mapping', JSON.stringify(mapping));
     formData.append('defaultCategories', JSON.stringify(defaultCategories));
     formData.append('duplicateMode', duplicateMode);
-    return api.post('/api/migration/import-spreadsheet', formData, { timeoutMs: 600000 });
+    return api.post('/api/migration/import-spreadsheet', formData, { timeoutMs: 600000, osuActivity: action === 'import' });
   };
 
   const run = async (task) => {

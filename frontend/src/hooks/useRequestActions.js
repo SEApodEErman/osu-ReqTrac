@@ -46,7 +46,7 @@ export function useRequestActions({ data, toasts, categories }) {
 
   const createRequest = useCallback(async (payload) => {
     try {
-      const result = await api.post('/api/requests', payload);
+      const result = await api.post('/api/requests', payload, { osuActivity: true });
       const requestId = result?.id ?? result?.requestId ?? null;
       if (requestId) await refreshRequestsById([requestId]);
       reconcile({ ids: requestId ? [] : null, catalogs: true });
@@ -79,7 +79,7 @@ export function useRequestActions({ data, toasts, categories }) {
     const instantPatch = Object.fromEntries(Object.entries(payload).filter(([key]) => instantFields.includes(key)));
     if (Object.keys(instantPatch).length) patchRequestsLocally([id], instantPatch);
     try {
-      await api.patch(`/api/requests/${id}`, payload);
+      await api.patch(`/api/requests/${id}`, payload, { osuActivity: payload.request_status !== undefined });
       if (!quiet) showToast('Changes saved.', 'success', { duration: 2500 });
       reconcile({ ids: [id], catalogs: 'tags' in payload || 'categories' in payload });
       return true;
@@ -92,7 +92,7 @@ export function useRequestActions({ data, toasts, categories }) {
 
   const linkManualRequest = useCallback(async (id, link) => {
     try {
-      const result = await api.post(`/api/requests/${id}/link-beatmap`, { link });
+      const result = await api.post(`/api/requests/${id}/link-beatmap`, { link }, { osuActivity: true });
       await refreshRequestsById([id]);
       reconcile({ ids: [] });
       showToast(result?.message || 'Linked to osu!.', 'success');
@@ -105,7 +105,7 @@ export function useRequestActions({ data, toasts, categories }) {
 
   const changeMapset = useCallback(async (id, link) => {
     try {
-      const result = await api.post(`/api/requests/${id}/change-mapset`, { link });
+      const result = await api.post(`/api/requests/${id}/change-mapset`, { link }, { osuActivity: true });
       await refreshRequestsById([id]);
       reconcile({ ids: [] });
       const preserved = result?.guest_difficulties_preserved_as_manual || 0;
@@ -120,7 +120,7 @@ export function useRequestActions({ data, toasts, categories }) {
   // Returns the refreshed difficulty list for the request drawer.
   const refreshBeatmap = useCallback(async (beatmapsetId, requestId = null) => {
     try {
-      await api.post('/api/beatmaps/refresh', { beatmapset_id: beatmapsetId });
+      await api.post('/api/beatmaps/refresh', { beatmapset_id: beatmapsetId }, { osuActivity: true });
       const beatmap = await api.get(`/api/beatmaps/${beatmapsetId}?cacheOnly=1`).catch(() => null);
       await (requestId ? refreshRequestsById([requestId]) : refreshRequests());
       showToast('Beatmap details updated from osu!.', 'success', { duration: 2500 });
@@ -133,7 +133,7 @@ export function useRequestActions({ data, toasts, categories }) {
 
   const refreshRequestDate = useCallback(async (id) => {
     try {
-      const result = await api.post(`/api/requests/${id}/refresh-date`);
+      const result = await api.post(`/api/requests/${id}/refresh-date`, undefined, { osuActivity: true });
       await refreshRequestsById([id]);
       showToast(result?.message || 'Date updated from osu!.', 'success', { duration: 2500 });
       return result?.added_date || null;
@@ -225,7 +225,7 @@ export function useRequestActions({ data, toasts, categories }) {
     if (progressId) showToast(`Updating 0 of ${ids.length} requests…`, 'progress', { id: progressId, progress: { completed: 0, total: ids.length } });
     for (const batch of batches(ids)) {
       try {
-        await api.patch('/api/requests/bulk', { ...body, ids: batch });
+        await api.patch('/api/requests/bulk', { ...body, ids: batch }, { osuActivity: body.request_status !== undefined });
       } catch (error) {
         failed += batch.length;
         lastError = error;
@@ -282,7 +282,7 @@ export function useRequestActions({ data, toasts, categories }) {
     setIsDateRefreshRunning(true);
     const progressId = `refresh-dates-${Date.now()}`;
     try {
-      let status = await api.post('/api/requests/refresh-dates', ids ? { ids } : {});
+      let status = await api.post('/api/requests/refresh-dates', ids ? { ids } : {}, { osuActivity: true });
       if (!status?.completed && status?.jobId) {
         showToast(`Refreshing 0 of ${status.total} dates from osu!…`, 'progress', { id: progressId, progress: { completed: 0, total: status.total } });
         while (status.status !== 'completed') {
@@ -308,7 +308,7 @@ export function useRequestActions({ data, toasts, categories }) {
 
   const importBeatmapLinks = useCallback(async (linksText, categoryNames) => {
     try {
-      const result = await api.post('/api/migration/import-beatmap-links', { linksText, categories: categoryNames }, { timeoutMs: 600000 });
+      const result = await api.post('/api/migration/import-beatmap-links', { linksText, categories: categoryNames }, { timeoutMs: 600000, osuActivity: true });
       await refreshRequests();
       reconcile({ catalogs: true });
       showToast(result?.message || 'Links imported.', result?.apiFailures ? 'warning' : 'success');

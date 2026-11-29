@@ -1,5 +1,7 @@
 # UI Command-Center Redesign Design
 
+The [October mapper-workflow redesign](2026-10-17-mapper-workflow-redesign.md) supersedes this delivery plan and records which visual and Overview decisions shipped.
+
 ## Goal
 
 Rebuild osu!ReqTrac as a more polished, all-around desktop application while preserving its current dark/light colour identity, existing SQLite user data, and fast request-triage workflow. The Overview becomes an actionable command centre with stronger analytics derived from existing data.

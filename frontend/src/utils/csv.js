@@ -1,4 +1,5 @@
 import { toDateInputValue } from './dates.js';
+import { downloadBlob } from './download.js';
 
 const CSV_COLUMNS = [
   ['Artist', request => request.artist],
@@ -33,12 +34,5 @@ export function requestsToCsv(requests) {
 }
 
 export function downloadTextFile(filename, text, type = 'text/csv;charset=utf-8') {
-  const url = URL.createObjectURL(new Blob(['﻿', text], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(filename, new Blob(['\uFEFF', text], { type }));
 }

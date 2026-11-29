@@ -10,7 +10,7 @@
 - All osu! API calls go through `backend/src/osuApi.js`, which schedules them in priority lanes (`interactive` > `bulk` > `background`, set with `runWithApiPriority`; Express handlers default to `interactive`). User-driven lanes are paced at 1 call/s (osu!'s recommended 60/min), background upkeep at 1 call/2s. Long-running work must label itself (`bulk` for jobs the user watches, `background` for upkeep) or it will compete with clicks. Prefer the batched endpoints (`fetchBeatmaps`, `fetchUsers`, 50 IDs per call) over per-item loops.
 - In Electron the backend prefers port 47391 (falls back to a free port) so the renderer origin stays stable. Renderer preferences (theme, columns, filters, setup state) are stored server-side in the `settings` table under `ui_preferences` via `/api/settings/preferences`; `localStorage` only caches the theme for a flash-free first paint.
 - Frontend layout: `App.jsx` composes the shell; data lives in `hooks/useAppData.js` (coalesced list refreshes, `refreshRequestsById` for row-level updates via `GET /api/requests?ids=`), mutations in `hooks/useRequestActions.js` (optimistic inline edits, undoable deletes), shared vocabulary in `utils/requestConstants.js`, and date handling in `utils/dates.js` (date-only strings are local calendar days; never pass them to `new Date()` directly). Dialogs and the request drawer use `components/ui/Dialog.jsx` for Escape/focus handling.
-- The local HTTP API is unauthenticated; its trust boundary is loopback-only enforcement in `backend/src/utils/httpSecurity.js` (`localApiGuard` runs before CORS in `backend/src/index.js`). Keep outbound cover downloads on the official osu! asset CDN (`isAllowedCoverUrl` in `backend/src/osuApi.js`) and the osu! OAuth login on one-time CSRF state tokens (`backend/src/utils/oauthState.js`).
+- The local HTTP API is unauthenticated; its trust boundary is loopback-only enforcement in `backend/src/utils/httpSecurity.js` (`localApiGuard` runs before CORS in `backend/src/index.js`). Keep outbound cover downloads on the official osu! asset CDN (`isAllowedCoverUrl` in `backend/src/osuApi.js`). The Google OAuth callback is the sole exception for cross-site navigation and uses one-time state and PKCE (`backend/src/routes/googleSheets.js`).
 
 ## Commands
 
@@ -25,8 +25,8 @@
 
 ## Configuration And Releases
 
-- Backend environment loading reads `backend/.env` (not the root `.env`). Supported local overrides include `PORT`, `FRONTEND_URL`, `OSU_REDIRECT_URI`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`.
-- Despite `backend/.env.example`, `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET` are not read from the environment; osu! credentials are stored in the SQLite `settings` table through the app.
+- Backend environment loading reads `backend/.env`. Supported local overrides include `PORT`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`.
+- Set up osu! client credentials in the app. They are stored in the SQLite `settings` table.
 - `backend/google-oauth.json` is gitignored and may be created from `backend/google-oauth.json.example`; never commit OAuth credentials or local `.env` files.
 - Do not replace or ignore the top-level `build/` directory: its icon resources are committed and used by Electron Builder.
 - The app version has one source of truth: the ROOT `package.json` `version`. Frontend version strings (Settings panel) are injected at build time via the `__APP_VERSION__` Vite define (`frontend/vite.config.js`); never hardcode a version in UI code.

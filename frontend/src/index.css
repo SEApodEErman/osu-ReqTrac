@@ -74,14 +74,6 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 120ms;
   --duration: 200ms;
-
-  /* Legacy aliases kept for any remaining references. */
-  --osu-pink: var(--accent);
-  --osu-pink-hover: var(--accent-hover);
-  --osu-pink-transparent: var(--accent-soft);
-  --req-working: var(--status-working);
-  --req-completed: var(--status-completed);
-  --req-cancelled: var(--status-cancelled);
 }
 
 :root,
@@ -441,8 +433,7 @@ code {
 /* Form controls                                                       */
 /* ------------------------------------------------------------------ */
 
-.input,
-.input-text {
+.input {
   width: 100%;
   min-height: var(--control);
   padding: 7px 11px;
@@ -454,24 +445,20 @@ code {
   transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
 }
 
-.input::placeholder,
-.input-text::placeholder {
+.input::placeholder {
   color: var(--text-faint);
 }
 
-.input:hover:not(:disabled),
-.input-text:hover:not(:disabled) {
+.input:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
 
-.input:focus,
-.input-text:focus {
+.input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.input:disabled,
-.input-text:disabled {
+.input:disabled {
   opacity: 0.6;
 }
 
@@ -487,8 +474,7 @@ textarea.input {
   line-height: 1.5;
 }
 
-select.input,
-select.input-text {
+select.input {
   appearance: none;
   padding-right: 30px;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23908c9c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
@@ -812,19 +798,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   height: 4px;
   border: 1px solid;
   border-radius: 3px;
-}
-
-.priority-flag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--pill-color);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.priority-flag svg {
-  flex: 0 0 auto;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1170,8 +1143,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 
 .sidebar.is-collapsed .nav-item-label,
 .sidebar.is-collapsed .nav-item .count-badge,
-.sidebar.is-collapsed .sidebar-account-text,
-.sidebar.is-collapsed .sidebar-account-action {
+.sidebar.is-collapsed .sidebar-account-text {
   display: none;
 }
 
@@ -2152,7 +2124,6 @@ button.kpi:hover {
 }
 
 .requests-table {
-  --row-height: 64px;
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -2160,15 +2131,11 @@ button.kpi:hover {
   font-size: var(--text-md);
 }
 
-.requests-table.is-compact {
-  --row-height: 46px;
-}
-
 .requests-table thead th {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  height: 38px;
+  height: var(--table-header-height);
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-card);
@@ -2240,10 +2207,6 @@ button.kpi:hover {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.requests-table tbody tr.is-pending-delete {
-  opacity: 0.4;
-}
-
 .requests-table .spacer-row,
 .requests-table .spacer-row:hover td {
   height: auto;
@@ -2256,34 +2219,11 @@ button.kpi:hover {
   border: 0;
 }
 
-.col-select {
-  width: 40px;
-  text-align: center;
-}
-
 .requests-table td.col-select,
 .requests-table th.col-select {
   padding: 0;
   text-align: center;
 }
-
-/* Every column but the beatmap one has a fixed width; the table's min-width
-   (set from these in RequestsTable) keeps the beatmap column readable and
-   scrolls sideways instead of squeezing it. Keep both in sync. */
-.col-cover { width: 68px; }
-.col-song { width: auto; }
-.col-requester { width: 130px; }
-.col-tags { width: 150px; }
-.col-modes { width: 112px; }
-.col-beatmap_status { width: 104px; }
-.col-request_status { width: 124px; }
-.col-priority { width: 96px; }
-.col-deadline { width: 116px; }
-.col-notes { width: 170px; }
-.col-added { width: 100px; }
-.col-actions { width: 100px; }
-
-.is-compact .col-cover { width: 60px; }
 
 .request-cover {
   display: block;
@@ -2563,17 +2503,6 @@ button.kpi:hover {
   align-items: center;
 }
 
-.uploaded-diff-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  font-size: var(--text-md);
-}
-
 .duplicate-callout .view-actions {
   margin-top: 8px;
 }
@@ -2690,10 +2619,6 @@ button.kpi:hover {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-}
-
-.drawer-grid .span-2 {
-  grid-column: 1 / -1;
 }
 
 .priority-picker {

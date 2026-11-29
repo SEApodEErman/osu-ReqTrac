@@ -40,13 +40,16 @@ import {
 } from '../utils/requestConstants';
 import { REQUEST_COLUMNS, defaultVisibleColumns, moveColumn, normalizeColumnOrder, requestColumnClassName } from '../utils/requestColumns';
 
-const ROW_HEIGHT = { comfortable: 64, compact: 46 };
+const HEADER_HEIGHT = 38;
+const TABLE_DENSITIES = {
+  comfortable: { rowHeight: 64, coverWidth: 68 },
+  compact: { rowHeight: 46, coverWidth: 60 },
+};
 // Marks drags that start inside the app (column reordering).
 export const INTERNAL_DRAG_TYPE = 'application/x-reqtrac-internal';
-// Mirrors the column widths in index.css; the beatmap column gets at least
-// SONG_MIN_WIDTH and any extra space.
+// The beatmap column takes the remaining space, with a minimum width.
 const COLUMN_WIDTHS = {
-  select: 40, cover: 68, requester: 130, tags: 150, modes: 112, beatmap_status: 104,
+  select: 40, requester: 130, tags: 150, modes: 112, beatmap_status: 104,
   request_status: 124, priority: 96, deadline: 116, notes: 170, added: 100, actions: 100,
 };
 const SONG_MIN_WIDTH = 240;
@@ -349,7 +352,8 @@ export default function RequestsTable({
   const scrollRef = useRef(null);
   const scrollFrameRef = useRef(null);
   const lastToggledIdRef = useRef(null);
-  const rowHeight = ROW_HEIGHT[density] || ROW_HEIGHT.comfortable;
+  const { rowHeight, coverWidth } = TABLE_DENSITIES[density] || TABLE_DENSITIES.comfortable;
+  const columnWidth = key => key === 'cover' ? coverWidth : COLUMN_WIDTHS[key];
 
   const visibleColumns = useMemo(() => (Array.isArray(columnsPreference?.visible)
     ? new Set(columnsPreference.visible)
@@ -406,9 +410,8 @@ export default function RequestsTable({
   }, []);
 
   const windowed = useMemo(() => {
-    const headerHeight = 38;
     const visibleCount = Math.ceil(viewport.height / rowHeight);
-    const start = Math.max(0, Math.floor(Math.max(0, viewport.scrollTop - headerHeight) / rowHeight) - OVERSCAN);
+    const start = Math.max(0, Math.floor(Math.max(0, viewport.scrollTop - HEADER_HEIGHT) / rowHeight) - OVERSCAN);
     const end = Math.min(filteredRequests.length, start + visibleCount + OVERSCAN * 2);
     return { start, rows: filteredRequests.slice(start, end), top: start * rowHeight, bottom: Math.max(0, (filteredRequests.length - end) * rowHeight) };
   }, [filteredRequests, rowHeight, viewport]);
@@ -444,7 +447,6 @@ export default function RequestsTable({
 
   const handleRefresh = useCallback(async (request) => {
     setRefreshingIds(current => new Set(current).add(request.id));
-    window.dispatchEvent(new Event('reqtrac:api-activity'));
     try {
       await actions.refreshBeatmap(request.beatmapset_id, request.id);
     } finally {
@@ -485,8 +487,8 @@ export default function RequestsTable({
   const scrollRowIntoView = (index) => {
     const container = scrollRef.current;
     if (!container) return;
-    const top = index * rowHeight + 38;
-    if (top < container.scrollTop + 38) container.scrollTop = top - 38;
+    const top = index * rowHeight + HEADER_HEIGHT;
+    if (top < container.scrollTop + HEADER_HEIGHT) container.scrollTop = top - HEADER_HEIGHT;
     else if (top + rowHeight > container.scrollTop + container.clientHeight) container.scrollTop = top + rowHeight - container.clientHeight;
   };
 
@@ -716,12 +718,16 @@ export default function RequestsTable({
         {filteredRequests.length === 0 ? renderEmpty() : (
           <table
             className={`requests-table${density === 'compact' ? ' is-compact' : ''}`}
-            style={{ '--row-height': `${rowHeight}px`, minWidth: columns.reduce((sum, key) => sum + (key === 'song' ? SONG_MIN_WIDTH : COLUMN_WIDTHS[key] || 0), COLUMN_WIDTHS.select) }}
+            style={{
+              '--row-height': `${rowHeight}px`,
+              '--table-header-height': `${HEADER_HEIGHT}px`,
+              minWidth: COLUMN_WIDTHS.select + columns.reduce((sum, key) => sum + (columnWidth(key) ?? SONG_MIN_WIDTH), 0),
+            }}
             aria-rowcount={filteredRequests.length + 1}
           >
             <colgroup>
-              <col className="col-select" />
-              {columns.map(key => <col key={key} className={requestColumnClassName(key)} />)}
+              <col className="col-select" style={{ width: COLUMN_WIDTHS.select }} />
+              {columns.map(key => <col key={key} className={requestColumnClassName(key)} style={{ width: columnWidth(key) }} />)}
             </colgroup>
             <thead>
               <tr>

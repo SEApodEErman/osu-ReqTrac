@@ -20,14 +20,10 @@ import { useToasts } from './hooks/useToasts';
 import { useRequestActions } from './hooks/useRequestActions';
 import { ACTIVE_REQUEST_STATUSES } from './utils/requestConstants';
 import { beatmapIdFromLink, beatmapsetIdFromLink, extractOsuBeatmapLink } from './utils/osuLinks';
+import { resolveTheme, SYSTEM_THEME_QUERY } from './utils/theme';
 
 const METADATA_POLL_MS = 3000;
 const METADATA_LIST_REFRESH_MS = 10000;
-
-function resolveTheme(preference) {
-  if (preference !== 'system') return preference;
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
 
 function isTypingTarget(element) {
   return Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"]'));
@@ -67,10 +63,10 @@ export default function App() {
 
   // ---- Theme ---------------------------------------------------------------
   useEffect(() => {
-    const apply = () => document.documentElement.setAttribute('data-theme', resolveTheme(preferences.theme));
+    const media = window.matchMedia(SYSTEM_THEME_QUERY);
+    const apply = () => document.documentElement.setAttribute('data-theme', resolveTheme(preferences.theme, media.matches));
     apply();
     if (preferences.theme !== 'system') return undefined;
-    const media = window.matchMedia('(prefers-color-scheme: light)');
     media.addEventListener?.('change', apply);
     return () => media.removeEventListener?.('change', apply);
   }, [preferences.theme]);

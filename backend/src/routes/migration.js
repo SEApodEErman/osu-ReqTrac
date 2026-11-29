@@ -123,6 +123,7 @@ router.get('/export', async (req, res, next) => {
 
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', 'attachment; filename=backup.json');
+    res.setHeader('Cache-Control', 'no-store');
     res.json(backup);
   } catch (error) {
     if (transactionStarted) {

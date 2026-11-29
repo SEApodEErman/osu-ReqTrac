@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, Flag, Star } from 'lucide-react';
+import { ChevronDown, Star } from 'lucide-react';
 import { starRatingColor, starRatingStyle } from '../../utils/starRating';
 import { PRIORITIES, REQUEST_STATUSES, priorityClass, statusClass } from '../../utils/requestConstants';
 
@@ -36,16 +36,6 @@ export function DifficultyStrip({ difficulties = [], limit = 8 }) {
 
 export function StatusPill({ status }) {
   return <span className={`pill pill-dot ${statusClass(status)}`}>{status}</span>;
-}
-
-export function PriorityFlag({ priority }) {
-  const value = priority || 'Low';
-  return (
-    <span className={`priority-flag ${priorityClass(value)}`}>
-      <Flag size={12} fill={value === 'High' ? 'currentColor' : 'none'} aria-hidden="true" />
-      {value}
-    </span>
-  );
 }
 
 // A status pill that is also a native select, for fast inline triage.
