@@ -57,4 +57,8 @@ async function acquireBackupLock() {
   };
 }
 
-module.exports = { acquireBackupLock, waitForBackupUnlock };
+function isBackupPending() {
+  return locked || acquiring;
+}
+
+module.exports = { acquireBackupLock, isBackupPending, waitForBackupUnlock };

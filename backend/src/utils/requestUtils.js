@@ -92,6 +92,14 @@ function isGuestDifficulty(difficulty, beatmapsetCreatorId) {
   return creatorIds.some(creatorId => creatorId !== beatmapsetCreatorId);
 }
 
+function representativeBeatmapDifficulty(difficultiesJson) {
+  try {
+    return JSON.parse(difficultiesJson || '[]').find(item => Number.isSafeInteger(Number(item?.id)) && Number(item.id) > 0) || null;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   findUserDifficulty,
   findUserDifficulties,
@@ -99,4 +107,5 @@ module.exports = {
   normalizeGamemode,
   parseOsuLink,
   parseOsuUserLink,
+  representativeBeatmapDifficulty,
 };

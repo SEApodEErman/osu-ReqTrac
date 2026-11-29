@@ -4,7 +4,7 @@ const { getDatabase } = require('../db');
 const { fetchBeatmap, fetchBeatmaps, fetchBeatmapset, fetchUser, downloadCover, runWithApiPriority } = require('../osuApi');
 const { refreshAndCacheBeatmapset } = require('./beatmaps');
 const { createApiJob, addApiJobWork, updateApiJob, finishApiJob } = require('../osuApi');
-const { findUserDifficulties, isGuestDifficulty, normalizeGamemode, parseOsuLink, parseOsuUserLink } = require('../utils/requestUtils');
+const { findUserDifficulties, isGuestDifficulty, normalizeGamemode, parseOsuLink, parseOsuUserLink, representativeBeatmapDifficulty } = require('../utils/requestUtils');
 const { trackBackgroundTask } = require('../utils/backgroundTasks');
 const { canonicalDifficultyNames, recordUserIdentity } = require('../utils/userIdentity');
 const { replaceRequestBeatmapset } = require('../utils/beatmapReplacement');
@@ -1452,12 +1452,8 @@ function capitalizeStatus(status) {
 function representativeBeatmapIds(cacheRows) {
   const ids = new Map();
   for (const row of cacheRows) {
-    try {
-      const difficulty = JSON.parse(row.difficulties_json || '[]').find(item => Number.isSafeInteger(Number(item?.id)) && Number(item.id) > 0);
-      if (difficulty) ids.set(row.beatmapset_id, Number(difficulty.id));
-    } catch {
-      // Sets with unreadable caches fall back to a full refresh.
-    }
+    const difficulty = representativeBeatmapDifficulty(row.difficulties_json);
+    if (difficulty) ids.set(row.beatmapset_id, Number(difficulty.id));
   }
   return ids;
 }

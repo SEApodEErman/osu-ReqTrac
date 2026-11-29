@@ -143,10 +143,12 @@ async function startServer() {
   const { initializeMetadataSyncWorker } = require('./services/beatmapMetadataSync');
   await initializeMetadataSyncWorker();
   const { refreshKnownCreatorIdentities } = require('./routes/beatmaps');
+  const { startStaleBeatmapRefresh } = require('./services/staleBeatmapRefresh');
   const { trackBackgroundTask } = require('./utils/backgroundTasks');
   trackBackgroundTask(runWithApiPriority('background', async () => refreshKnownCreatorIdentities(await getDatabase())).catch(error => {
     console.error('[user-identities] Background refresh failed:', error.message);
   }));
+  startStaleBeatmapRefresh();
   console.log('Database initialized successfully.');
 
   const listen = (port) => new Promise((resolve, reject) => {

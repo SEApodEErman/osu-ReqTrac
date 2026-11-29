@@ -40,7 +40,7 @@ async function hydrateDifficultyNames(db, cacheEntry) {
 }
 
 // Function to fetch, download cover, and cache a beatmapset
-async function refreshAndCacheBeatmapset(db, beatmapsetId, apiJobId = null, { maxAgeMs = 0 } = {}) {
+async function refreshAndCacheBeatmapset(db, beatmapsetId, apiJobId = null, { maxAgeMs = 0, expectedCacheUpdatedAt } = {}) {
   if (apiJobId) updateApiJob(apiJobId, 1);
   const mapsetData = await fetchBeatmapset(beatmapsetId, { maxAgeMs });
   if (!mapsetData) {
@@ -112,10 +112,18 @@ async function refreshAndCacheBeatmapset(db, beatmapsetId, apiJobId = null, { ma
     last_updated: new Date().toISOString()
   };
 
-  await db.run(`
+  const conditionalWrite = expectedCacheUpdatedAt !== undefined;
+  const result = await db.run(`
     INSERT OR REPLACE INTO beatmap_cache (
       beatmapset_id, artist, title, creator, creator_id, cover_url, local_cover_path, ranked_status, difficulties_json, ranked_date, osu_last_updated, submitted_date, metadata_complete, last_updated
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+    ${conditionalWrite ? `WHERE EXISTS (
+      SELECT 1 FROM beatmap_cache WHERE beatmapset_id = ? AND last_updated IS ?
+    ) AND EXISTS (
+      SELECT 1 FROM requests WHERE beatmapset_id = ?
+    ) AND NOT EXISTS (
+      SELECT 1 FROM beatmap_metadata_sync WHERE beatmapset_id = ? AND status IN ('Pending', 'Processing')
+    )` : ''}
   `, [
     cacheEntry.beatmapset_id,
     cacheEntry.artist,
@@ -129,8 +137,10 @@ async function refreshAndCacheBeatmapset(db, beatmapsetId, apiJobId = null, { ma
     cacheEntry.ranked_date,
     cacheEntry.osu_last_updated,
     cacheEntry.submitted_date,
-    cacheEntry.last_updated
+    cacheEntry.last_updated,
+    ...(conditionalWrite ? [beatmapsetId, expectedCacheUpdatedAt, beatmapsetId, beatmapsetId] : []),
   ]);
+  if (conditionalWrite && !result.changes) return null;
 
   // Keep uploaded guest assignments current. If osu! removed a difficulty, retain
   // the user's record as a manual difficulty rather than dropping it on refresh.

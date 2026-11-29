@@ -152,6 +152,7 @@ async function getDatabase() {
   await addColumnIfMissing(dbInstance, 'beatmap_cache', 'osu_last_updated', 'TEXT');
   await addColumnIfMissing(dbInstance, 'beatmap_cache', 'submitted_date', 'TEXT');
   await addColumnIfMissing(dbInstance, 'beatmap_cache', 'metadata_complete', 'INTEGER NOT NULL DEFAULT 1');
+  await addColumnIfMissing(dbInstance, 'beatmap_cache', 'metadata_check_after', 'TEXT');
   await addColumnIfMissing(dbInstance, 'requests', 'guest_difficulty_target_sr', 'REAL');
   await addColumnIfMissing(dbInstance, 'requests', 'guest_difficulty_name', 'TEXT');
   await addColumnIfMissing(dbInstance, 'requests', 'input_link', 'TEXT');
