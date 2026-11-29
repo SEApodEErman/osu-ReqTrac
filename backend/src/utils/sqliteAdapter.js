@@ -70,6 +70,9 @@ function wrapDatabase(db) {
     async all(sql, ...args) {
       return db.prepare(sql).all(...normalizeParams(args)).map(wrapRow);
     },
+    *iterate(sql, ...args) {
+      for (const row of db.prepare(sql).iterate(...normalizeParams(args))) yield wrapRow(row);
+    },
     async exec(sql) {
       db.exec(sql);
     },

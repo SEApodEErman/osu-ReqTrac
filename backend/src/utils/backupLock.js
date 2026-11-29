@@ -24,6 +24,7 @@ async function waitForBackupUnlock(req, res, next) {
   while (locked || acquiring) {
     await new Promise(resolve => waiters.push(resolve));
   }
+  if (res.destroyed) return;
   activeRequests++;
   let finished = false;
   const releaseRequest = () => {

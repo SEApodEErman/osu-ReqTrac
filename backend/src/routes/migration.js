@@ -7,7 +7,8 @@ const { createApiJob, addApiJobWork, updateApiJob, finishApiJob } = require('../
 const { parseOsuLink } = require('../utils/requestUtils');
 const { parseWorkbook, suggestMapping, validateMapping, normalizeRows } = require('../utils/spreadsheetImport');
 const { initializeMetadataSyncWorker, pauseMetadataSyncWorker, queueBeatmapMetadata } = require('../services/beatmapMetadataSync');
-const { BACKUP_VERSION, LOCAL_CREDENTIAL_SETTING_KEYS, mergeSettingsForRestore, readCoverFiles, shouldStripCovers, validateBackup, writeCoverFiles } = require('../utils/backup');
+const { BACKUP_VERSION, LOCAL_CREDENTIAL_SETTING_KEYS, settingsForRestore, snapshotCoverFiles, writeCoverFiles } = require('../utils/backup');
+const { stageBackup } = require('../utils/backupUpload');
 const { acquireBackupLock } = require('../utils/backupLock');
 const { trackBackgroundTask, waitForBackgroundTasks } = require('../utils/backgroundTasks');
 const { restoreCoversFromCache } = require('../services/coverRestore');
@@ -20,15 +21,6 @@ function readJson(value, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function prepareBackupFromBody(raw) {
-  if (!Buffer.isBuffer(raw)) return raw;
-  const candidate = JSON.parse(raw.toString('utf8'));
-  if (shouldStripCovers(candidate, raw.byteLength)) {
-    delete candidate.cover_files;
-  }
-  return candidate;
 }
 
 async function spreadsheetBuffer(req) {
@@ -138,24 +130,29 @@ router.get('/export', async (req, res, next) => {
 });
 
 // POST /api/migration/import-json - Restore backup JSON
-router.post('/import-json', async (req, res, next) => {
+async function restoreBackup(req, res, next) {
   let db;
   let transactionStarted = false;
   let releaseBackupLock;
-  let originalCoverFiles;
-  let coverFilesModified = false;
+  let backup;
+  let restoreCovers;
+  let workerPaused = false;
   try {
-    let backup;
-    try {
-      backup = validateBackup(prepareBackupFromBody(req.body));
-    } catch (error) {
-      return res.status(400).json({ error: error.message });
-    }
+    if (!req.is('application/json')) return res.status(415).json({ error: 'Upload the backup as application/json.' });
+    backup = await stageBackup(req, { encoding: (req.get('content-encoding') || 'identity').toLowerCase() });
+    if (res.destroyed) return;
 
     releaseBackupLock = await acquireBackupLock();
     await waitForBackgroundTasks();
+    if (res.destroyed) return;
     db = await getDatabase();
+    workerPaused = true;
     await pauseMetadataSyncWorker();
+    if (res.destroyed) {
+      await initializeMetadataSyncWorker();
+      return;
+    }
+    const coverSnapshot = backup.hasCoverFiles ? await snapshotCoverFiles(coversDir, backup.workspace) : null;
 
     await db.exec('BEGIN TRANSACTION');
     transactionStarted = true;
@@ -183,7 +180,7 @@ router.post('/import-json', async (req, res, next) => {
 
     if (backup.version === BACKUP_VERSION) {
       await db.run('DELETE FROM categories');
-      for (const category of backup.categories) {
+      for (const category of backup.rows('categories')) {
         await db.run(`
           INSERT INTO categories (id, name, system_key, view_type, sort_order, is_active, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -198,7 +195,10 @@ router.post('/import-json', async (req, res, next) => {
           WHERE system_key = ?
         `, name, viewType, sortOrder, systemKey);
       }
-      for (const categoryName of new Set((backup.request_categories || []).map(row => row.category_name).filter(Boolean))) {
+      const seenNames = new Set();
+      for (const { category_name: categoryName } of backup.rows('request_categories')) {
+        if (!categoryName || seenNames.has(categoryName)) continue;
+        seenNames.add(categoryName);
         await db.run(`
           INSERT OR IGNORE INTO categories (name, view_type, sort_order, is_active)
           VALUES (?, 'tagged', (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories), 1)
@@ -207,7 +207,7 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert requests
-    for (const r of backup.requests || []) {
+    for (const r of backup.rows('requests')) {
       await db.run(`
         INSERT INTO requests (id, beatmapset_id, is_osu_link, non_osu_artist, non_osu_title, non_osu_creator, non_osu_difficulty, requester_id, requester_username, request_status, priority, deadline, notes, input_link, discord_link, osu_profile_link, added_date, completed_date, last_updated, guest_difficulty_target_sr, guest_difficulty_name)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -215,7 +215,7 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert request_categories
-    for (const rc of backup.request_categories || []) {
+    for (const rc of backup.rows('request_categories')) {
       const category = rc.category_id
         ? await db.get('SELECT id, name FROM categories WHERE id = ?', rc.category_id)
         : await db.get('SELECT id, name FROM categories WHERE name = ? COLLATE NOCASE', rc.category_name);
@@ -227,7 +227,7 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     if (backup.version === BACKUP_VERSION) {
-      for (const gd of backup.request_guest_difficulties) {
+      for (const gd of backup.rows('request_guest_difficulties')) {
         await db.run(`
           INSERT INTO request_guest_difficulties (
             id, request_id, beatmap_id, difficulty_name, gamemode, target_sr, sort_order, created_at, updated_at
@@ -245,14 +245,14 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert beatmap_cache
-    for (const bc of backup.beatmap_cache || []) {
+    for (const bc of backup.rows('beatmap_cache')) {
       await db.run(`
         INSERT INTO beatmap_cache (beatmapset_id, artist, title, creator, creator_id, cover_url, local_cover_path, ranked_status, difficulties_json, ranked_date, osu_last_updated, submitted_date, metadata_complete, last_updated)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [bc.beatmapset_id, bc.artist, bc.title, bc.creator, bc.creator_id, bc.cover_url, bc.local_cover_path, bc.ranked_status, bc.difficulties_json, bc.ranked_date ?? null, bc.osu_last_updated ?? null, bc.submitted_date ?? null, bc.metadata_complete ?? (backup.version === '1.0.0' ? 0 : 1), bc.last_updated]);
     }
 
-    for (const sync of backup.beatmap_metadata_sync || []) {
+    for (const sync of backup.rows('beatmap_metadata_sync')) {
       await db.run(`
         INSERT INTO beatmap_metadata_sync (beatmapset_id, status, attempt_count, last_error, next_attempt_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -260,21 +260,21 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert users_cache
-    for (const uc of backup.users_cache || []) {
+    for (const uc of backup.rows('users_cache')) {
       await db.run(`
         INSERT INTO users_cache (id, username, avatar_url, country_code, last_updated)
         VALUES (?, ?, ?, ?, ?)
       `, [uc.id, uc.username, uc.avatar_url, uc.country_code, uc.last_updated]);
     }
 
-    for (const identity of backup.user_username_history || []) {
+    for (const identity of backup.rows('user_username_history')) {
       await db.run(`
         INSERT OR IGNORE INTO user_username_history (user_id, username, first_seen, last_seen)
         VALUES (?, ?, ?, ?)
       `, [identity.user_id, identity.username, identity.first_seen, identity.last_seen]);
     }
 
-    for (const unavailableUser of backup.unavailable_osu_users || []) {
+    for (const unavailableUser of backup.rows('unavailable_osu_users')) {
       await db.run(`
         INSERT OR IGNORE INTO unavailable_osu_users (user_id, username, first_failed_at)
         VALUES (?, ?, ?)
@@ -282,7 +282,7 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert history
-    for (const h of backup.history || []) {
+    for (const h of backup.rows('history')) {
       await db.run(`
         INSERT INTO history (id, request_id, action_type, details, created_at)
         VALUES (?, ?, ?, ?, ?)
@@ -291,7 +291,7 @@ router.post('/import-json', async (req, res, next) => {
 
     // Insert tags
     const restoredTagIds = new Map();
-    for (const t of backup.tags || []) {
+    for (const t of backup.rows('tags')) {
       const existingTag = await db.get('SELECT id FROM tags WHERE name = ? COLLATE NOCASE', t.name);
       if (existingTag) {
         restoredTagIds.set(t.id, existingTag.id);
@@ -302,18 +302,18 @@ router.post('/import-json', async (req, res, next) => {
     }
 
     // Insert request_tags
-    for (const rt of backup.request_tags || []) {
+    for (const rt of backup.rows('request_tags')) {
       await db.run('INSERT OR IGNORE INTO request_tags (request_id, tag_id) VALUES (?, ?)', [rt.request_id, restoredTagIds.get(rt.tag_id) || rt.tag_id]);
     }
 
     // Insert settings. This machine's credential rows always win over backup
     // values; the backup's are adopted only when nothing is configured locally.
-    for (const s of mergeSettingsForRestore(backup.settings || [], localCredentialRows)) {
+    for (const s of settingsForRestore(backup.rows('settings'), localCredentialRows)) {
       await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [s.key, s.value]);
     }
 
     await db.run('DELETE FROM sqlite_sequence');
-    for (const sequence of backup.sqlite_sequence) {
+    for (const sequence of backup.rows('sqlite_sequence')) {
       await db.run('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', sequence.name, sequence.seq);
     }
 
@@ -322,38 +322,40 @@ router.post('/import-json', async (req, res, next) => {
       throw new Error(`Backup restore failed integrity validation (${foreignKeyErrors.length} foreign-key errors).`);
     }
 
-    if (backup._hasCoverFiles) {
-      originalCoverFiles = await readCoverFiles(coversDir);
-      coverFilesModified = true;
-      await writeCoverFiles(coversDir, backup.cover_files);
+    if (coverSnapshot) {
+      restoreCovers = coverSnapshot;
+      await writeCoverFiles(coversDir, backup.rows('cover_files'));
     }
 
     await db.exec('COMMIT');
     transactionStarted = false;
+    restoreCovers = null;
     await db.run('PRAGMA foreign_keys = ON');
     await initializeMetadataSyncWorker();
 
-    if (!backup._hasCoverFiles) {
+    if (!backup.hasCoverFiles) {
       trackBackgroundTask(restoreCoversFromCache(db, { coversDir }));
     }
 
     res.json({ success: true, message: 'Backup JSON restored successfully' });
   } catch (error) {
-    // Re-enable foreign keys just in case
-    db ||= await getDatabase();
-    if (transactionStarted) await db.exec('ROLLBACK');
-    if (coverFilesModified && originalCoverFiles) {
-      await writeCoverFiles(coversDir, originalCoverFiles).catch(restoreError => {
+    if (transactionStarted) await db.exec('ROLLBACK').catch(rollbackError => {
+      console.error('[migration] Failed to roll back restore:', rollbackError.message);
+    });
+    if (restoreCovers) {
+      await restoreCovers().catch(restoreError => {
         console.error('[migration] Failed to restore original cover files:', restoreError.message);
       });
     }
-    await db.run('PRAGMA foreign_keys = ON');
-    await initializeMetadataSyncWorker();
+    if (workerPaused) await initializeMetadataSyncWorker().catch(recoveryError => {
+      console.error('[migration] Failed to restart metadata sync:', recoveryError.message);
+    });
     next(error);
   } finally {
     releaseBackupLock?.();
+    await backup?.cleanup().catch(cleanupError => console.error('[migration] Failed to clean up backup staging:', cleanupError.message));
   }
-});
+}
 
 // POST /api/migration/import-beatmap-links - Import one osu! beatmap link per line.
 router.post('/import-beatmap-links', async (req, res, next) => {
@@ -728,9 +730,9 @@ router.post('/import-spreadsheet', spreadsheetUpload.single('file'), async (req,
 
 router.testUtils = {
   importableCategories,
-  prepareBackupFromBody,
   readJson,
   spreadsheetForName,
 };
 
 module.exports = router;
+module.exports.restoreBackup = restoreBackup;

@@ -26,6 +26,7 @@
     "electron-updater": "^6.8.9",
     "express": "^4.19.2",
     "multer": "^2.2.0",
+    "stream-json": "3.9.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {

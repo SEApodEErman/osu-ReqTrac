@@ -34,20 +34,23 @@ const LOCAL_CREDENTIAL_SETTING_KEYS = [
   'google_refresh_token'
 ];
 
-function mergeSettingsForRestore(backupSettings = [], localCredentialRows = []) {
+function* settingsForRestore(backupSettings = [], localCredentialRows = []) {
   const preservedRows = (localCredentialRows || []).filter(row =>
     LOCAL_CREDENTIAL_SETTING_KEYS.includes(row.key) && row.value
   );
   const preservedKeys = new Set(preservedRows.map(row => row.key));
-  const restoredRows = (backupSettings || []).filter(row => !preservedKeys.has(row.key));
-  return [...restoredRows, ...preservedRows];
+  for (const row of backupSettings || []) {
+    if (!preservedKeys.has(row.key)) yield row;
+  }
+  yield* preservedRows;
 }
 
-function shouldStripCovers(backup, bodyByteLength) {
-  return bodyByteLength > COVER_STRIP_THRESHOLD_BYTES
-    && LEGACY_BACKUP_VERSIONS.has(backup?.version)
-    && Array.isArray(backup?.cover_files)
-    && backup.cover_files.length > 0;
+function mergeSettingsForRestore(backupSettings, localCredentialRows) {
+  return [...settingsForRestore(backupSettings, localCredentialRows)];
+}
+
+function shouldStripCovers(version, bodyByteLength) {
+  return bodyByteLength > COVER_STRIP_THRESHOLD_BYTES && LEGACY_BACKUP_VERSIONS.has(version);
 }
 
 function validateBackup(backup) {
@@ -118,10 +121,30 @@ async function getCoverStorageUsage(coversDir) {
 
 function safeCoverFilename(filename) {
   const safeName = path.basename(String(filename || ''));
-  if (!safeName || safeName !== filename || !/^[A-Za-z0-9_.-]+\.jpe?g$/i.test(safeName)) {
+  if (!safeName || safeName !== filename || /^default\.jpg$/i.test(safeName) || !/^[A-Za-z0-9_.-]+\.jpe?g$/i.test(safeName)) {
     throw new Error(`Invalid cover filename in backup: ${filename}`);
   }
   return safeName;
+}
+
+async function snapshotCoverFiles(coversDir, workspace) {
+  const copyDir = path.join(workspace, 'covers');
+  const coverNames = async dir => (await fs.promises.readdir(dir, { withFileTypes: true }))
+    .filter(entry => (entry.isFile() || entry.isSymbolicLink()) && entry.name !== 'default.jpg' && /\.jpe?g$/i.test(entry.name))
+    .map(entry => entry.name);
+  await fs.promises.mkdir(copyDir);
+  const originals = new Set(await coverNames(coversDir));
+  for (const filename of originals) {
+    await fs.promises.copyFile(path.join(coversDir, filename), path.join(copyDir, filename));
+  }
+  return async () => {
+    for (const filename of await coverNames(coversDir)) {
+      if (!originals.has(filename)) await fs.promises.unlink(path.join(coversDir, filename));
+    }
+    for (const filename of originals) {
+      await fs.promises.copyFile(path.join(copyDir, filename), path.join(coversDir, filename));
+    }
+  };
 }
 
 async function writeCoverFiles(coversDir, coverFiles = []) {
@@ -148,6 +171,9 @@ module.exports = {
   getCoverStorageUsage,
   mergeSettingsForRestore,
   readCoverFiles,
+  safeCoverFilename,
+  settingsForRestore,
+  snapshotCoverFiles,
   shouldStripCovers,
   validateBackup,
   writeCoverFiles

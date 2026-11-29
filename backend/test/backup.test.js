@@ -95,14 +95,13 @@ test('validateBackup accepts 4.0.0 as a legacy version', () => {
   assert.equal(backup.version, '4.0.0');
 });
 
-test('shouldStripCovers only strips oversized legacy backups with covers', () => {
+test('shouldStripCovers only strips oversized legacy backups', () => {
   const legacy = { version: '4.0.0', cover_files: [{ filename: '1.jpg', data: 'x' }] };
   const base = COVER_STRIP_THRESHOLD_BYTES;
-  assert.equal(shouldStripCovers(legacy, base), false);
-  assert.equal(shouldStripCovers(legacy, base + 1), true);
-  assert.equal(shouldStripCovers({ ...legacy, version: BACKUP_VERSION }, base + 1), false);
-  assert.equal(shouldStripCovers({ ...legacy, cover_files: [] }, base + 1), false);
-  assert.equal(shouldStripCovers({ ...legacy, version: '9.0.0' }, base + 1), false);
+  assert.equal(shouldStripCovers(legacy.version, base), false);
+  assert.equal(shouldStripCovers(legacy.version, base + 1), true);
+  assert.equal(shouldStripCovers(BACKUP_VERSION, base + 1), false);
+  assert.equal(shouldStripCovers('9.0.0', base + 1), false);
 });
 
 test('restore keeps this machine\'s OAuth credentials over backup values', () => {

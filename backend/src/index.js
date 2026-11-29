@@ -36,8 +36,11 @@ app.use(cors({
   credentials: true
 }));
 
+// Restore consumes the request stream and acquires the backup lock itself.
+const migrationRouter = require('./routes/migration');
+app.post('/api/migration/import-json', migrationRouter.restoreBackup);
+
 // Body parsing middleware
-app.use('/api/migration/import-json', express.raw({ type: 'application/json', limit: '1gb' }));
 app.use(express.json({ limit: REQUEST_BODY_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: REQUEST_BODY_LIMIT }));
 app.use(waitForBackupUnlock);
@@ -57,7 +60,6 @@ app.get('/uploads/covers/default.jpg', (req, res) => {
 const requestsRouter = require('./routes/requests');
 const { router: beatmapsRouter } = require('./routes/beatmaps');
 const statsRouter = require('./routes/stats');
-const migrationRouter = require('./routes/migration');
 const settingsRouter = require('./routes/settings');
 const osuRouter = require('./routes/osu');
 const googleSheetsRouter = require('./routes/googleSheets');
